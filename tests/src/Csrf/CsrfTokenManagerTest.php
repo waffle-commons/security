@@ -193,4 +193,13 @@ final class CsrfTokenManagerTest extends TestCase
 
         static::assertFalse($manager->hasValid('form:login'));
     }
+
+    public function testIdAndBindingBoundaryIsUnambiguousInTheMac(): void
+    {
+        $manager = new CsrfTokenManager($this->secret);
+        $token = $manager->issue('x', 'auth:yauth:bob');
+
+        static::assertTrue($manager->validate('x', 'auth:yauth:bob', $token->getValue()));
+        static::assertFalse($manager->validate('xauth:y', 'auth:bob', $token->getValue()));
+    }
 }

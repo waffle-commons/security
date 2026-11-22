@@ -23,7 +23,9 @@ use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
  *
  *     nonce (16 bytes) || expiresAt (8 bytes BE uint64) || hmac (32 bytes)
  *
- * `hmac = HMAC-SHA256(nonce || expiresAt || id || sessionId, secret)`.
+ * `hmac = HMAC-SHA256(nonce || expiresAt || len(id) || id || sessionId, secret)`,
+ * where `len(id)` is the id's byte length as a 4-byte big-endian uint32, so the
+ * boundary between the id and the session binding is unambiguous.
  *
  * Both the logical `id` AND the per-browser anonymous session id (carried via
  * the `WAFFLE_SID` cookie, published on the request by
@@ -34,7 +36,7 @@ use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
  * Validation:
  *   1. base64url-decode and length-check (`56 bytes` exactly);
  *   2. reject if the embedded `expiresAt` is in the past (zero ⇒ no expiry);
- *   3. recompute HMAC over `(nonce || expiresAt || id || sessionId)`;
+ *   3. recompute HMAC over `(nonce || expiresAt || len(id) || id || sessionId)`;
  *   4. `hash_equals()` against the supplied HMAC.
  *
  * **Stateless guarantee:** no instance state lives between requests; no I/O.
@@ -75,7 +77,7 @@ final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
 
         $nonce = random_bytes(self::NONCE_BYTES);
         $timestampBytes = pack('J', $expiresAtTimestamp);
-        $hmac = hash_hmac(self::HMAC_ALGO, $nonce . $timestampBytes . $id . $sessionId, $this->secret, binary: true);
+        $hmac = $this->mac($nonce, $timestampBytes, $id, $sessionId);
 
         $value = self::encode($nonce . $timestampBytes . $hmac);
 
@@ -106,12 +108,7 @@ final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
             return false;
         }
 
-        $expectedHmac = hash_hmac(
-            self::HMAC_ALGO,
-            $nonce . $timestampBytes . $id . $sessionId,
-            $this->secret,
-            binary: true,
-        );
+        $expectedHmac = $this->mac($nonce, $timestampBytes, $id, $sessionId);
 
         return hash_equals($expectedHmac, $providedHmac);
     }
@@ -134,6 +131,16 @@ final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
     {
         // No server-side inventory. Callers MUST issue() rather than rely on this.
         return false;
+    }
+
+    private function mac(string $nonce, string $timestampBytes, string $id, string $sessionId): string
+    {
+        return hash_hmac(
+            self::HMAC_ALGO,
+            $nonce . $timestampBytes . pack('N', strlen($id)) . $id . $sessionId,
+            $this->secret,
+            binary: true,
+        );
     }
 
     private static function encode(string $bin): string
