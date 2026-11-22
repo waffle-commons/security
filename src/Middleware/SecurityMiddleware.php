@@ -35,6 +35,7 @@ class SecurityMiddleware implements MiddlewareInterface
      * @inheritDoc
      * @throws SecurityException If access is denied by the SecureContainer.
      */
+    #[\Override]
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         // 1. Extract destination information from Request Attributes

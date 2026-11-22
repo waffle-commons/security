@@ -18,6 +18,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ### Fixed
 - M-security-07: `SecureContainer` keeps the inner failure as the previous exception when it rewraps one, in `get()` and on voter resolution.
+- M-security-03: `SecurityMiddleware::process()` carries `#[\Override]`, like the other middlewares.
 
 ### Changed
 - CI: TruffleHog v3.100.0 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.

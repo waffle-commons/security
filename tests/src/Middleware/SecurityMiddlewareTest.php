@@ -241,4 +241,11 @@ final class SecurityMiddlewareTest extends TestCase
             static::assertFalse($spy->called);
         }
     }
+
+    public function testProcessDeclaresThatItImplementsTheMiddlewareContract(): void
+    {
+        $attributes = new \ReflectionMethod(SecurityMiddleware::class, 'process')->getAttributes(\Override::class);
+
+        static::assertCount(1, $attributes);
+    }
 }
