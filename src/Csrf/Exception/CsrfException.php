@@ -29,7 +29,7 @@ class CsrfException extends Exception implements CsrfExceptionInterface
     /**
      * {@inheritdoc}
      *
-     * @return array<string, mixed>
+     * @return array{message: string, code: int}
      */
     #[\Override]
     public function serialize(): array
