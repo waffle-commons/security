@@ -10,10 +10,14 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
 use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use Waffle\Commons\Contracts\RateLimit\RateLimitDecision;
 use Waffle\Commons\Contracts\RateLimit\RateLimiterInterface;
+use Waffle\Commons\Contracts\Telemetry\Metrics\MetricsRegistryInterface;
+use Waffle\Commons\Utils\Http\LoggedRequestTarget;
 
 /**
  * Token-bucket rate limiting at the edge ([NET-01], RFC-017 §3.1). Stateless.
@@ -24,10 +28,22 @@ use Waffle\Commons\Contracts\RateLimit\RateLimiterInterface;
  * IPv6 address, by its full IPv4 address. An empty bucket answers `429` with `Retry-After`; a storage
  * outage under `on_storage_failure: closed` answers `503`. Enforced decisions carry `RateLimit-Limit`,
  * `RateLimit-Remaining` and `RateLimit-Reset` on every response.
+ *
+ * Every refusal is logged on the SECURITY channel (the key class, `sub`, `ip` or `anonymous`, the client IP,
+ * the path; never the subject itself) and counted as `waffle_ratelimit_denials_total{mode}`, labelled by
+ * mode only: a key would be unbounded cardinality.
  */
 final readonly class RateLimitMiddleware implements MiddlewareInterface
 {
     public const int DEFAULT_IPV6_PREFIX_LENGTH = 64;
+
+    public const string DENIALS_METRIC = 'waffle_ratelimit_denials_total';
+
+    /** The bucket was empty: a `429`. */
+    public const string DENIAL_MODE_LIMIT = 'limit';
+
+    /** The storage was down under `on_storage_failure: closed`: a `503`. */
+    public const string DENIAL_MODE_STORAGE_CLOSED = 'storage_closed';
 
     /** The first 12 bytes of an IPv4-mapped IPv6 address (`::ffff:0:0/96`, RFC 4291 §2.5.5.2). */
     private const string IPV4_MAPPED_PREFIX = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff";
@@ -38,6 +54,8 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
         private SecurityContextInterface $securityContext,
         private ResponseFactoryInterface $responseFactory,
         private int $ipv6PrefixLength = self::DEFAULT_IPV6_PREFIX_LENGTH,
+        private LoggerInterface $logger = new NullLogger(),
+        private ?MetricsRegistryInterface $metrics = null,
     ) {
         if ($ipv6PrefixLength < 1 || $ipv6PrefixLength > 128) {
             throw new InvalidArgumentException('The IPv6 rate-limit prefix length must be between 1 and 128.');
@@ -48,11 +66,23 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
     #[\Override]
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $decision = $this->limiter->consume($this->key($request));
+        $identity = $this->securityContext->getIdentity();
+        $ip = $this->clientIp->resolve($request);
+        if ($identity !== null) {
+            [$keyClass, $key] = ['sub', 'sub:' . $identity->subject];
+        } elseif ($ip !== null) {
+            [$keyClass, $key] = ['ip', 'ip:' . $this->clientNetwork($ip)];
+        } else {
+            [$keyClass, $key] = ['anonymous', 'anonymous'];
+        }
+
+        $decision = $this->limiter->consume($key);
 
         if ($decision->allowed) {
             return self::withQuota($handler->handle($request), $decision);
         }
+
+        $this->recordDenial($request, $decision, $keyClass, $ip);
 
         $status = $decision->enforced ? 429 : 503;
         $response = $this->responseFactory
@@ -70,16 +100,21 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
         return self::withQuota($response, $decision);
     }
 
-    private function key(ServerRequestInterface $request): string
-    {
-        $identity = $this->securityContext->getIdentity();
-        if ($identity !== null) {
-            return 'sub:' . $identity->subject;
-        }
-
-        $ip = $this->clientIp->resolve($request);
-
-        return $ip === null ? 'anonymous' : 'ip:' . $this->clientNetwork($ip);
+    private function recordDenial(
+        ServerRequestInterface $request,
+        RateLimitDecision $decision,
+        string $keyClass,
+        ?string $ip,
+    ): void {
+        $mode = $decision->enforced ? self::DENIAL_MODE_LIMIT : self::DENIAL_MODE_STORAGE_CLOSED;
+        $this->metrics?->increment(self::DENIALS_METRIC, 1.0, ['mode' => $mode]);
+        $this->logger->warning('[rate-limit] Call refused ({mode}) for a {key_class} key.', [
+            'mode' => $mode,
+            'key_class' => $keyClass,
+            'ip' => $ip ?? 'unknown',
+            // The path and the query's names only: a query value may be a token.
+            'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
+        ]);
     }
 
     /**

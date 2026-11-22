@@ -12,11 +12,14 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
 use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
 use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use Waffle\Commons\Contracts\RateLimit\RateLimitDecision;
 use Waffle\Commons\Contracts\RateLimit\RateLimiterInterface;
+use Waffle\Commons\Contracts\Telemetry\Metrics\MetricsRegistryInterface;
 use Waffle\Commons\Security\Middleware\RateLimitMiddleware;
 use WaffleTests\Commons\Security\Helper\Identity\FakeIdentity;
 
@@ -183,18 +186,118 @@ final class RateLimitMiddlewareTest extends TestCase
         yield 'above 128' => [129];
     }
 
+    public function testAnEmptyBucketIsLoggedWithTheKeyClassAndTheClientIp(): void
+    {
+        $limiter = $this->createStub(RateLimiterInterface::class);
+        $limiter->method('consume')->willReturn(new RateLimitDecision(false, 100, 0, 60, 3));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger
+            ->expects($this->once())
+            ->method('warning')
+            ->with(
+                static::stringContains('[rate-limit]'),
+                static::callback(
+                    static fn(array $context): bool => (
+                        $context['key_class'] === 'ip'
+                        && $context['ip'] === '203.0.113.7'
+                        && $context['mode'] === RateLimitMiddleware::DENIAL_MODE_LIMIT
+                        && $context['uri'] === '/api/orders'
+                    ),
+                ),
+            );
+
+        $this->middleware($limiter, null, '203.0.113.7', logger: $logger)->process($this->request(), $this->app());
+    }
+
+    public function testAnAuthenticatedDenialLogsTheSubjectClassNeverTheSubject(): void
+    {
+        $limiter = $this->createStub(RateLimiterInterface::class);
+        $limiter->method('consume')->willReturn(new RateLimitDecision(false, 100, 0, 60, 3));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger
+            ->expects($this->once())
+            ->method('warning')
+            ->with(
+                static::anything(),
+                static::callback(
+                    static fn(array $context): bool => $context['key_class'] === 'sub'
+                    && $context['ip'] === '203.0.113.7'
+                    && !in_array('alice', $context, true),
+                ),
+            );
+
+        $this->middleware($limiter, new FakeIdentity('alice'), '203.0.113.7', logger: $logger)->process(
+            $this->request(),
+            $this->app(),
+        );
+    }
+
+    public function testDenialsAreCountedByModeOnly(): void
+    {
+        $limiter = $this->createStub(RateLimiterInterface::class);
+        $limiter->method('consume')->willReturnOnConsecutiveCalls(
+            new RateLimitDecision(false, 100, 0, 60, 3),
+            new RateLimitDecision(false, 100, 0, 0, 1, false),
+        );
+        $calls = [];
+        $metrics = $this->createMock(MetricsRegistryInterface::class);
+        $metrics
+            ->expects($this->exactly(2))
+            ->method('increment')
+            ->willReturnCallback(static function (string $name, float $value, array $labels) use (&$calls): void {
+                $calls[] = [$name, $value, $labels];
+            });
+
+        $middleware = $this->middleware($limiter, null, null, metrics: $metrics);
+        $middleware->process($this->request(), $this->app());
+        $middleware->process($this->request(), $this->app());
+
+        static::assertSame(
+            [
+                [RateLimitMiddleware::DENIALS_METRIC, 1.0, ['mode' => RateLimitMiddleware::DENIAL_MODE_LIMIT]],
+                [RateLimitMiddleware::DENIALS_METRIC, 1.0, ['mode' => RateLimitMiddleware::DENIAL_MODE_STORAGE_CLOSED]],
+            ],
+            $calls,
+        );
+    }
+
+    public function testAnAllowedCallIsNeitherLoggedNorCounted(): void
+    {
+        $limiter = $this->createStub(RateLimiterInterface::class);
+        $limiter->method('consume')->willReturn(new RateLimitDecision(true, 100, 99, 1));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->never())->method('warning');
+        $metrics = $this->createMock(MetricsRegistryInterface::class);
+        $metrics->expects($this->never())->method('increment');
+
+        $this->middleware($limiter, null, '203.0.113.7', logger: $logger, metrics: $metrics)->process(
+            $this->request(),
+            $this->app(),
+        );
+    }
+
     private function middleware(
         RateLimiterInterface $limiter,
         ?UserIdentityInterface $identity,
         ?string $ip,
         int $ipv6PrefixLength = 64,
+        ?LoggerInterface $logger = null,
+        ?MetricsRegistryInterface $metrics = null,
     ): RateLimitMiddleware {
         $context = $this->createStub(SecurityContextInterface::class);
         $context->method('getIdentity')->willReturn($identity);
         $resolver = $this->createStub(ClientIpResolverInterface::class);
         $resolver->method('resolve')->willReturn($ip);
 
-        return new RateLimitMiddleware($limiter, $resolver, $context, new Psr17Factory(), $ipv6PrefixLength);
+        return new RateLimitMiddleware(
+            $limiter,
+            $resolver,
+            $context,
+            new Psr17Factory(),
+            $ipv6PrefixLength,
+            $logger ?? new NullLogger(),
+            $metrics,
+        );
     }
 
     private function request(): ServerRequestInterface

@@ -13,7 +13,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-B1-07 (LOW, queue).
 - S-B1-08 (LOW, queue).
 - S-A06-02 (MEDIUM, security). `RateLimitMiddleware` takes an optional `ipv6PrefixLength` (default `64`).
-- S-A04-08 (LOW, security). Tokens issued before this release no longer validate: re-issue them, as after a key rotation.
+- S-A04-08 (LOW, security).
+- S-A09-03 (LOW, security). `RateLimitMiddleware` takes an optional SECURITY-channel `logger` and `metrics` registry (`waffle_ratelimit_denials_total{mode}`). Tokens issued before this release no longer validate: re-issue them, as after a key rotation.
 
 ### Changed
 - CI: TruffleHog v3.100.0 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
