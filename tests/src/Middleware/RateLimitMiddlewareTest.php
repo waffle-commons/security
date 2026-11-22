@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace WaffleTests\Commons\Security\Middleware;
 
+use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -99,17 +101,100 @@ final class RateLimitMiddlewareTest extends TestCase
         static::assertFalse($response->hasHeader('RateLimit-Limit'));
     }
 
+    public function testTwoAddressesInOneIpv6Slash64ShareABucket(): void
+    {
+        $keys = [];
+        $limiter = $this->createMock(RateLimiterInterface::class);
+        $limiter
+            ->expects($this->exactly(2))
+            ->method('consume')
+            ->willReturnCallback(static function (string $key) use (&$keys): RateLimitDecision {
+                $keys[] = $key;
+
+                return new RateLimitDecision(true, 100, 99, 1);
+            });
+
+        $this->middleware($limiter, null, '2001:db8:1:2::1')->process($this->request(), $this->app());
+        $this->middleware($limiter, null, '2001:db8:1:2:ffff:ffff:ffff:fffe')->process($this->request(), $this->app());
+
+        static::assertSame(['ip:2001:db8:1:2::/64', 'ip:2001:db8:1:2::/64'], $keys);
+    }
+
+    public function testTheIpv6PrefixLengthIsConfigurable(): void
+    {
+        $limiter = $this->createMock(RateLimiterInterface::class);
+        $limiter
+            ->expects($this->once())
+            ->method('consume')
+            ->with('ip:2001:db8:1:200::/56')
+            ->willReturn(new RateLimitDecision(true, 100, 99, 1));
+
+        $this->middleware($limiter, null, '2001:db8:1:2ab::1', 56)->process($this->request(), $this->app());
+    }
+
+    public function testANonByteAlignedIpv6PrefixMasksThePartialByte(): void
+    {
+        $limiter = $this->createMock(RateLimiterInterface::class);
+        $limiter
+            ->expects($this->once())
+            ->method('consume')
+            ->with('ip:2001:db8:1:2a0::/60')
+            ->willReturn(new RateLimitDecision(true, 100, 99, 1));
+
+        $this->middleware($limiter, null, '2001:db8:1:2af::1', 60)->process($this->request(), $this->app());
+    }
+
+    public function testAnIpv4MappedIpv6AddressIsKeyedByItsIpv4Address(): void
+    {
+        $limiter = $this->createMock(RateLimiterInterface::class);
+        $limiter
+            ->expects($this->once())
+            ->method('consume')
+            ->with('ip:203.0.113.7')
+            ->willReturn(new RateLimitDecision(true, 100, 99, 1));
+
+        $this->middleware($limiter, null, '::ffff:203.0.113.7')->process($this->request(), $this->app());
+    }
+
+    public function testAnUnparsableAddressIsKeyedVerbatim(): void
+    {
+        $limiter = $this->createMock(RateLimiterInterface::class);
+        $limiter
+            ->expects($this->once())
+            ->method('consume')
+            ->with('ip:not-an-address')
+            ->willReturn(new RateLimitDecision(true, 100, 99, 1));
+
+        $this->middleware($limiter, null, 'not-an-address')->process($this->request(), $this->app());
+    }
+
+    #[DataProvider('invalidPrefixLengths')]
+    public function testAnOutOfRangeIpv6PrefixLengthIsRejected(int $prefixLength): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->middleware($this->createStub(RateLimiterInterface::class), null, null, $prefixLength);
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function invalidPrefixLengths(): iterable
+    {
+        yield 'zero' => [0];
+        yield 'above 128' => [129];
+    }
+
     private function middleware(
         RateLimiterInterface $limiter,
         ?UserIdentityInterface $identity,
         ?string $ip,
+        int $ipv6PrefixLength = 64,
     ): RateLimitMiddleware {
         $context = $this->createStub(SecurityContextInterface::class);
         $context->method('getIdentity')->willReturn($identity);
         $resolver = $this->createStub(ClientIpResolverInterface::class);
         $resolver->method('resolve')->willReturn($ip);
 
-        return new RateLimitMiddleware($limiter, $resolver, $context, new Psr17Factory());
+        return new RateLimitMiddleware($limiter, $resolver, $context, new Psr17Factory(), $ipv6PrefixLength);
     }
 
     private function request(): ServerRequestInterface
