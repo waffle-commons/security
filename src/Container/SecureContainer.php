@@ -348,16 +348,28 @@ final readonly class SecureContainer implements ContainerInterface
     /**
      * Clean all stateful services
      * This method is called by the Kernel at the end of each worker loop
+     *
+     * Each step is reset in isolation: a throwing `reset()` (the inner container's or an instance's) never skips the
+     * steps after it (they would keep their request state on a resident worker). The first failure is rethrown once
+     * every step has run.
+     *
+     * @throws Throwable The first exception a reset step threw.
      */
     public function reset(): void
     {
+        $failure = null;
+
         // Decorator discipline: forward the reset to the wrapped container
         // FIRST so its registered resettable services (auth SecurityContext,
         // connection pools, …) are wiped every worker loop. Without this
         // forwarding the kernel's reset chain would stop at the decorator and
         // request-scoped state would leak across requests (RFC-021 §4.1).
         if ($this->inner instanceof ResettableInterface) {
-            $this->inner->reset();
+            try {
+                $this->inner->reset();
+            } catch (Throwable $exception) {
+                $failure = $exception;
+            }
         }
 
         foreach ($this->instances as $_ => $service) {
@@ -365,7 +377,15 @@ final readonly class SecureContainer implements ContainerInterface
                 continue;
             }
 
-            $service->reset();
+            try {
+                $service->reset();
+            } catch (Throwable $exception) {
+                $failure ??= $exception;
+            }
+        }
+
+        if ($failure !== null) {
+            throw $failure;
         }
     }
 }
