@@ -102,11 +102,9 @@ final class SecureContainerAnalyzeTest extends TestCase
     {
         // AUTHZ-01: a voter that cannot be resolved through the container must
         // surface as a 500 SecurityException, never leak the container failure.
+        $cause = new class extends \RuntimeException implements \Psr\Container\ContainerExceptionInterface {};
         $inner = $this->createMock(PsrContainerInterface::class);
-        $inner
-            ->method('get')
-            ->willThrowException(new class extends \RuntimeException implements
-                \Psr\Container\ContainerExceptionInterface {});
+        $inner->method('get')->willThrowException($cause);
 
         $container = new SecureContainer(
             inner: $inner,
@@ -114,11 +112,15 @@ final class SecureContainerAnalyzeTest extends TestCase
             securityContext: $this->createStub(SecurityContextInterface::class),
         );
 
-        $this->expectException(SecurityException::class);
-        $this->expectExceptionCode(500);
-        $this->expectExceptionMessage('could not be resolved');
-
-        $container->analyze(AllowingController::class, 'action');
+        try {
+            $container->analyze(AllowingController::class, 'action');
+            static::fail('An unresolvable voter must deny.');
+        } catch (SecurityException $e) {
+            static::assertSame(500, $e->getCode());
+            static::assertStringContainsString('could not be resolved', $e->getMessage());
+            // M-security-07: the cause stays chained for the server-side log.
+            static::assertSame($cause, $e->getPrevious());
+        }
     }
 
     public function testAnalyzeWithUnreachableTargetThrows(): void

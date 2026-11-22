@@ -16,6 +16,9 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A04-08 (LOW, security).
 - S-A09-03 (LOW, security). `RateLimitMiddleware` takes an optional SECURITY-channel `logger` and `metrics` registry (`waffle_ratelimit_denials_total{mode}`). Tokens issued before this release no longer validate: re-issue them, as after a key rotation.
 
+### Fixed
+- M-security-07: `SecureContainer` keeps the inner failure as the previous exception when it rewraps one, in `get()` and on voter resolution.
+
 ### Changed
 - CI: TruffleHog v3.100.0 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.20.13 and igor-php `^0.11.0`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.

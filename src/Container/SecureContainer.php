@@ -87,13 +87,13 @@ final readonly class SecureContainer implements ContainerInterface
 
             return $instance;
         } catch (NotFoundExceptionInterface $e) {
-            throw new NotFoundException($e->getMessage(), (int) $e->getCode());
+            throw new NotFoundException($e->getMessage(), (int) $e->getCode(), $e);
         } catch (ContainerExceptionInterface $e) {
-            throw new ContainerException($e->getMessage(), (int) $e->getCode());
+            throw new ContainerException($e->getMessage(), (int) $e->getCode(), $e);
         } catch (SecurityExceptionInterface $e) {
             throw $e;
         } catch (Throwable $e) {
-            throw new ContainerException($e->getMessage(), (int) $e->getCode());
+            throw new ContainerException($e->getMessage(), (int) $e->getCode(), $e);
         }
     }
 
@@ -325,6 +325,7 @@ final readonly class SecureContainer implements ContainerInterface
                     $e->getMessage(),
                 ),
                 code: 500,
+                previous: $e,
             );
         }
 
