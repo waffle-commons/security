@@ -312,7 +312,7 @@ final class CsrfMiddlewareTest extends TestCase
             $entry = $logger->entries[0] ?? ['', []];
             static::assertStringContainsString('Token rejected', $entry[0]);
             static::assertSame('198.51.100.4', $entry[1]['ip'] ?? null);
-            static::assertSame('/protected', $entry[1]['uri'] ?? null);
+            static::assertSame('/protected?token=…', $entry[1]['uri'] ?? null);
             static::assertSame('missing', $entry[1]['reason'] ?? null);
         }
     }
@@ -413,8 +413,12 @@ final class CsrfMiddlewareTest extends TestCase
         $request->method('getCookieParams')->willReturn($cookies);
         $request->method('withAttribute')->willReturnSelf();
         $request->method('getServerParams')->willReturn($serverParams);
-        $uri = $this->createStub(UriInterface::class);
-        $uri->method('__toString')->willReturn('/protected');
+        // `(string) $uri` prints user-info and a query value: the log must record neither (S-A01-01).
+        $uri = $this->createConfiguredStub(UriInterface::class, [
+            'getPath' => '/protected',
+            'getQuery' => 'token=abc',
+            '__toString' => 'https://alice:s3cret@app.example/protected?token=abc',
+        ]);
         $request->method('getUri')->willReturn($uri);
         return $request;
     }

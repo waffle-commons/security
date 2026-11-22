@@ -13,6 +13,7 @@ use Psr\Log\NullLogger;
 use Waffle\Commons\Contracts\Constant\Constant;
 use Waffle\Commons\Security\Container\SecureContainer;
 use Waffle\Commons\Security\Exception\SecurityException;
+use Waffle\Commons\Utils\Http\LoggedRequestTarget;
 
 class SecurityMiddleware implements MiddlewareInterface
 {
@@ -96,7 +97,8 @@ class SecurityMiddleware implements MiddlewareInterface
     ): void {
         $this->logger->warning('[sec] Access denied: ' . $e->getMessage(), [
             'ip' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
-            'uri' => (string) $request->getUri(),
+            // The path and the query's names only (S-A01-01): `(string) $uri` prints the user-info, and a value may be a token.
+            'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
             'target' => sprintf('%s::%s', $controller, $method),
             'reason' => $e->getMessage(),
         ]);

@@ -19,6 +19,7 @@ use Waffle\Commons\Security\Csrf\CsrfBindingResolver;
 use Waffle\Commons\Security\Csrf\Exception\CsrfException;
 use Waffle\Commons\Security\Csrf\Exception\InvalidCsrfTokenException;
 use Waffle\Commons\Security\Csrf\Exception\MissingCsrfTokenException;
+use Waffle\Commons\Utils\Http\LoggedRequestTarget;
 
 /**
  * PSR-15 middleware enforcing `#[RequiresCsrfToken]` attribute-driven CSRF checks.
@@ -109,7 +110,8 @@ final class CsrfMiddleware implements MiddlewareInterface
     {
         $this->logger?->warning('[csrf] Token rejected: ' . $e->getMessage(), [
             'ip' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
-            'uri' => (string) $request->getUri(),
+            // The path and the query's names only (S-A01-01): `(string) $uri` prints the user-info, and a value may be a token.
+            'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
             'reason' => $reason,
         ]);
     }
