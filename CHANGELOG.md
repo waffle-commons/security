@@ -16,6 +16,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A04-08 (LOW, security).
 - S-A09-03 (LOW, security). `RateLimitMiddleware` takes an optional SECURITY-channel `logger` and `metrics` registry (`waffle_ratelimit_denials_total{mode}`). Tokens issued before this release no longer validate: re-issue them, as after a key rotation.
 - S-W1-02 (MEDIUM, security).
+- S-A03-04 (LOW, security).
 
 ### Fixed
 - M-security-07: `SecureContainer` keeps the inner failure as the previous exception when it rewraps one, in `get()` and on voter resolution.
