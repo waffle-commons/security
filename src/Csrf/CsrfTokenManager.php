@@ -11,6 +11,7 @@ use SensitiveParameter;
 use Waffle\Commons\Contracts\Security\Csrf\Constant as CsrfConstant;
 use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenInterface;
 use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
+use Waffle\Commons\Utils\Codec\Base64Url;
 use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
@@ -85,7 +86,7 @@ final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
         $timestampBytes = pack('J', $expiresAtTimestamp);
         $hmac = $this->mac($nonce, $timestampBytes, $id, $sessionId);
 
-        $value = self::encode($nonce . $timestampBytes . $hmac);
+        $value = Base64Url::encode($nonce . $timestampBytes . $hmac);
 
         return new CsrfToken(id: $id, value: $value, issuedAt: $now, expiresAt: $expiresAt);
     }
@@ -97,7 +98,7 @@ final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
             return false;
         }
 
-        $raw = self::decode($candidate);
+        $raw = Base64Url::decode($candidate);
         if ($raw === null || strlen($raw) !== self::PAYLOAD_BYTES) {
             return false;
         }
@@ -147,19 +148,5 @@ final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
             $this->secret,
             binary: true,
         );
-    }
-
-    private static function encode(string $bin): string
-    {
-        return rtrim(strtr(base64_encode($bin), '+/', '-_'), '=');
-    }
-
-    private static function decode(string $value): ?string
-    {
-        $padded = strtr($value, '-_', '+/');
-        $padLen = (4 - (strlen($padded) % 4)) % 4;
-        $padded .= str_repeat('=', $padLen);
-        $decoded = base64_decode($padded, strict: true);
-        return $decoded === false ? null : $decoded;
     }
 }
