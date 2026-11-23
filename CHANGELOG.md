@@ -28,6 +28,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - `CsrfTokenManager`: secrets must carry 32 bytes of key material; hex and base64 are decoded first (the rule of utils' `Security\KeyMaterial`: at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme`). A weaker secret throws `InvalidArgumentException`, whose message states the rule.
 - M-security-05: `CsrfTokenManager` and `AnonymousSessionMiddleware` use utils' `Codec\Base64Url` instead of their own base64url copies.
+- M-http-20: `CorsMiddleware` uses utils' `Http\DefaultPort` to recognise a default port in its own origin.
 
 ## [0.1.0-beta7] — 2026-11
 

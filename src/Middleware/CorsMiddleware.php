@@ -10,6 +10,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Waffle\Commons\Security\Cors\CorsPolicy;
+use Waffle\Commons\Utils\Http\DefaultPort;
 
 /**
  * Fail-closed CORS middleware (SEC-04).
@@ -78,16 +79,11 @@ final readonly class CorsMiddleware implements MiddlewareInterface
         $origin = $scheme . '://' . $uri->getHost();
 
         $port = $uri->getPort();
-        if ($port !== null && !self::isDefaultPort($scheme, $port)) {
+        if ($port !== null && DefaultPort::web($scheme) !== $port) {
             $origin .= ':' . $port;
         }
 
         return $origin;
-    }
-
-    private static function isDefaultPort(string $scheme, int $port): bool
-    {
-        return $scheme === 'https' && $port === 443 || $scheme === 'http' && $port === 80;
     }
 
     private function preflightResponse(string $origin): ResponseInterface
