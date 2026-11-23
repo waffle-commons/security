@@ -11,6 +11,7 @@ use SensitiveParameter;
 use Waffle\Commons\Contracts\Security\Csrf\Constant as CsrfConstant;
 use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenInterface;
 use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
+use Waffle\Commons\Utils\Security\KeyMaterial;
 
 /**
  * Stateless **signed double-submit** CSRF token manager with anonymous-session
@@ -39,6 +40,12 @@ use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
  *   3. recompute HMAC over `(nonce || expiresAt || len(id) || id || sessionId)`;
  *   4. `hash_equals()` against the supplied HMAC.
  *
+ * **Fail-closed boot:** the secret must carry at least `MIN_SECRET_BYTES` (32)
+ * bytes of key material under {@see KeyMaterial} (a hex or base64 secret is
+ * decoded first); a weaker one throws `InvalidArgumentException`. The rule
+ * applies to the secret this manager receives, a caller-derived one (HKDF)
+ * included.
+ *
  * **Stateless guarantee:** no instance state lives between requests; no I/O.
  */
 final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
@@ -54,11 +61,10 @@ final readonly class CsrfTokenManager implements CsrfTokenManagerInterface
         private string $secret,
         private int $defaultTtl = CsrfConstant::DEFAULT_TTL,
     ) {
-        if (strlen($this->secret) < CsrfConstant::MIN_SECRET_BYTES) {
+        if (!KeyMaterial::isStrong($this->secret, CsrfConstant::MIN_SECRET_BYTES)) {
             throw new InvalidArgumentException(sprintf(
-                'CSRF signing secret must be at least %d bytes; %d provided.',
-                CsrfConstant::MIN_SECRET_BYTES,
-                strlen($this->secret),
+                'CSRF signing secret must carry at least %s; refusing to initialize the token manager.',
+                KeyMaterial::rule(CsrfConstant::MIN_SECRET_BYTES),
             ));
         }
     }

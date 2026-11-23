@@ -6,6 +6,7 @@ namespace WaffleTests\Commons\Security\Csrf;
 
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Waffle\Commons\Security\Csrf\CsrfToken;
 use Waffle\Commons\Security\Csrf\CsrfTokenManager;
@@ -35,6 +36,40 @@ final class CsrfTokenManagerTest extends TestCase
         $this->expectExceptionMessage('at least 32 bytes');
 
         new CsrfTokenManager(secret: random_bytes(10));
+    }
+
+    /**
+     * S-A04-07: 32 characters are not 32 bytes of key material.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function weakSecrets(): iterable
+    {
+        yield '32 times the same byte' => [str_repeat('a', 32)];
+        yield '32 hex characters (16 bytes)' => [bin2hex(random_bytes(16))];
+        yield 'base64 of 24 bytes' => [base64_encode(random_bytes(24))];
+        yield 'the repeated placeholder' => ['ChangeMeInProduction-ChangeMeInProduction'];
+        yield 'a placeholder inside hex' => [bin2hex('changeme-production-secret-key-2026!!')];
+    }
+
+    #[DataProvider('weakSecrets')]
+    public function testConstructorRejectsASecretWithoutEnoughKeyMaterial(#[\SensitiveParameter] string $secret): void
+    {
+        try {
+            new CsrfTokenManager(secret: $secret);
+            static::fail('A weak CSRF secret must abort construction.');
+        } catch (InvalidArgumentException $e) {
+            static::assertStringContainsString('at least 32 bytes of key material', $e->getMessage());
+            static::assertStringNotContainsString($secret, $e->getMessage());
+        }
+    }
+
+    public function testConstructorAcceptsAStrongSecretInEveryEncoding(): void
+    {
+        foreach ([random_bytes(32), bin2hex(random_bytes(32)), base64_encode(random_bytes(32))] as $secret) {
+            $manager = new CsrfTokenManager(secret: $secret);
+            static::assertTrue($manager->validate('form', $this->sid, $manager->issue('form', $this->sid)->getValue()));
+        }
     }
 
     public function testIssueProducesUrlSafeBase64TokenAndMetadata(): void
