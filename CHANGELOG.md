@@ -13,8 +13,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-B1-07 (LOW, queue).
 - S-B1-08 (LOW, queue).
 - S-A06-02 (MEDIUM, security). `RateLimitMiddleware` takes an optional `ipv6PrefixLength` (default `64`).
-- S-A04-08 (LOW, security).
-- S-A09-03 (LOW, security). `RateLimitMiddleware` takes an optional SECURITY-channel `logger` and `metrics` registry (`waffle_ratelimit_denials_total{mode}`). Tokens issued before this release no longer validate: re-issue them, as after a key rotation.
+- S-A04-08 (LOW, security). Tokens issued before this release no longer validate: re-issue them, as after a key rotation.
+- S-A09-03 (LOW, security). `RateLimitMiddleware` takes an optional SECURITY-channel `logger` and `metrics` registry (`waffle_ratelimit_denials_total{mode}`).
 - S-W1-02 (MEDIUM, security).
 - S-A03-04 (LOW, security).
 
