@@ -107,8 +107,10 @@ A method-level `#[Voter]` always wins over a class-level `#[PublicAccess]`, so m
 `CsrfMiddleware` enforces `#[RequiresCsrfToken]` using HMAC-signed self-validating tokens. **No cache, no Redis, no PHP sessions.** Wire format (binary, then base64url):
 
 ```
-nonce (16 bytes) || expiresAt (8 bytes BE uint64) || HMAC-SHA256(nonce || expiresAt || id || sessionId, secret)
+nonce (16 bytes) || expiresAt (8 bytes BE uint64) || HMAC-SHA256(nonce || expiresAt || len(id) || id || sessionId, secret)
 ```
+
+`len(id)` is the id's byte length as a 4-byte big-endian `uint32`, so the boundary between the id and the session binding is unambiguous. Tokens issued before `0.1.0-beta8` no longer validate: re-issue them, as after a secret rotation.
 
 Two pieces of context are folded into the HMAC:
 
