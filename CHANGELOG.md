@@ -7,6 +7,14 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ## [Unreleased]
 
+### Added
+- `Exception\RefusedServiceException`: `SecureContainer::get()` refuses a service its security analysis rejects with it. It is both a container exception and a `SecurityExceptionInterface`, with the analysis failure as its previous exception (B8).
+
+### Deprecated
+- `CsrfTokenManager::refresh()` (use `issue()`), `revoke()` (rotate the signing secret) and `hasValid()` (call `issue()`), with the native `#[\Deprecated]` attribute (D-144 to D-146).
+- `SecurityException::serialize()` and `CsrfException::serialize()`, with the native attribute: read `getMessage()` and `getCode()` (D-148).
+- All removed in 1.0.0-RC1.
+
 ### Security
 - S-A01-01.
 - S-B1-02 (MEDIUM, queue).
@@ -23,6 +31,16 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - M-security-03: `SecurityMiddleware::process()` carries `#[\Override]`, like the other middlewares.
 
 ### Changed
+- **The 0.1.0-beta8 security contracts (FRZ-01).**
+  - `SecureContainer` implements `LockableContainerInterface` and `CompilableContainerInterface` by forwarding `lock()` and `classDefinitions()` to its inner container, and throws a `ContainerException` when that container cannot (D-076, D-077).
+  - `set()` takes `object|string` and registers only through an inner Waffle container (D-075).
+  - `get()` refuses an entry that is not an object with a `ContainerException`.
+  - `analyze()` takes the decision subject as `?object` (D-151, D-152): a non-object subject is a `TypeError`.
+  - `Exception\ContainerException` and `Exception\NotFoundException` implement the contracts' container markers, not PSR-11's alone (D-078).
+- **CSRF (D-142, D-143, B9).**
+  - `CsrfTokenManager` binds a token to `(id, binding)`, the parameter `$sessionId` is now `$binding`, and an empty one is refused as `CSRF binding must not be empty.`.
+  - A negative TTL is refused with an `InvalidArgumentException`, in `issue()` and as the constructor's default. It used to issue a token that never expired.
+  - `CsrfToken::isExpired()` requires the caller's time: the token no longer reads the system clock.
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.

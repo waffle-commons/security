@@ -27,11 +27,12 @@ class CsrfException extends Exception implements CsrfExceptionInterface
     }
 
     /**
-     * {@inheritdoc}
-     *
      * @return array{message: string, code: int}
+     *
+     * @deprecated since 0.1.0-beta8: read getMessage() and getCode(); removed in 1.0.0-RC1
      */
     #[\Override]
+    #[\Deprecated(message: 'read getMessage() and getCode()', since: '0.1.0-beta8')]
     public function serialize(): array
     {
         return [

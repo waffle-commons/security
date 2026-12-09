@@ -7,6 +7,7 @@ namespace WaffleTests\Commons\Security\Csrf;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Waffle\Commons\Security\Csrf\CsrfToken;
 use Waffle\Commons\Security\Csrf\CsrfTokenManager;
@@ -97,10 +98,27 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertNull($token->getExpiresAt());
     }
 
-    public function testIssueRejectsEmptySessionId(): void
+    public function testIssueRefusesANegativeTtl(): void
+    {
+        // B9: a negative TTL once issued a token that never expired.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('-1 given');
+
+        new CsrfTokenManager($this->secret)->issue('form:login', $this->sid, ttlSeconds: -1);
+    }
+
+    public function testConstructorRefusesANegativeDefaultTtl(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('session id must not be empty');
+        $this->expectExceptionMessage('-60 given');
+
+        new CsrfTokenManager($this->secret, defaultTtl: -60);
+    }
+
+    public function testIssueRejectsAnEmptyBinding(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('binding must not be empty');
 
         new CsrfTokenManager($this->secret)->issue('form:login', '');
     }
@@ -198,8 +216,12 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertFalse($manager->validate('form:login', $this->sid, 'short'));
     }
 
+    /** @deprecated since 0.1.0-beta8: tests the deprecated refresh() (B15); removed with it in 1.0.0-RC1 */
+    #[IgnoreDeprecations]
     public function testRefreshIssuesNewToken(): void
     {
+        $this->expectUserDeprecationMessageMatches('/CsrfTokenManager::refresh\(\) is deprecated since 0\.1\.0-beta8/');
+
         $manager = new CsrfTokenManager($this->secret);
 
         $first = $manager->issue('form:login', $this->sid);
@@ -211,8 +233,12 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertTrue($manager->validate('form:login', $this->sid, $second->getValue()));
     }
 
+    /** @deprecated since 0.1.0-beta8: tests the deprecated revoke() (B15); removed with it in 1.0.0-RC1 */
+    #[IgnoreDeprecations]
     public function testRevokeIsNoOpInStatelessImplementation(): void
     {
+        $this->expectUserDeprecationMessageMatches('/CsrfTokenManager::revoke\(\) is deprecated since 0\.1\.0-beta8/');
+
         $manager = new CsrfTokenManager($this->secret);
         $token = $manager->issue('form:login', $this->sid);
         $manager->revoke('form:login');
@@ -221,8 +247,14 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertTrue($manager->validate('form:login', $this->sid, $token->getValue()));
     }
 
+    /** @deprecated since 0.1.0-beta8: tests the deprecated hasValid() (B15); removed with it in 1.0.0-RC1 */
+    #[IgnoreDeprecations]
     public function testHasValidAlwaysReturnsFalseInStatelessImplementation(): void
     {
+        $this->expectUserDeprecationMessageMatches(
+            '/CsrfTokenManager::hasValid\(\) is deprecated since 0\.1\.0-beta8/',
+        );
+
         $manager = new CsrfTokenManager($this->secret);
         $manager->issue('form:login', $this->sid);
 

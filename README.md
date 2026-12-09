@@ -25,7 +25,7 @@ How-to: [Rate-limit requests](https://github.com/waffle-commons/documentation/bl
 ## 🆕 Beta-1 foundations (still current)
 
 - **Fail-closed ABAC** — `SecureContainer::analyze()` rejects any action without a `#[Voter]` unless explicitly tagged `#[PublicAccess]`. Missing policy is denial, not silent allow.
-- **Stateless HMAC CSRF** — `CsrfTokenManager` issues self-validating signed tokens; **no cache, no Redis, no PHP sessions**. The HMAC binds to `(id, sessionId)` so a token cannot be replayed across forms or across browsers.
+- **Stateless HMAC CSRF** — `CsrfTokenManager` issues self-validating signed tokens; **no cache, no Redis, no PHP sessions**. The HMAC binds to `(id, binding)` so a token cannot be replayed across forms, browsers or principals.
 - **`AnonymousSessionMiddleware`** — issues the `WAFFLE_SID` cookie (32 random bytes, base64url, 30-day Max-Age, HttpOnly, SameSite=Lax, Secure on HTTPS) that anchors CSRF binding. Stateless across requests (FrankenPHP-safe).
 
 ## 📦 Installation
@@ -42,7 +42,7 @@ composer require waffle-commons/security
 | `Waffle\Commons\Security\Abstract\AbstractSecurity` | Shared base storing the configured security level and providing the `analyze()` walk. |
 | `Waffle\Commons\Security\Middleware\SecurityMiddleware` | PSR-15 middleware that runs `SecureContainer::analyze($controller, $method)` — fail-closed ABAC. |
 | `Waffle\Commons\Security\Middleware\AnonymousSessionMiddleware` | PSR-15 middleware that issues / reuses the `WAFFLE_SID` cookie and publishes the SID as the `_anon_sid` request attribute. **Required upstream of `CsrfMiddleware`.** |
-| `Waffle\Commons\Security\Middleware\CsrfMiddleware` | PSR-15 middleware enforcing `#[RequiresCsrfToken]`. Validates the signed token against `(id, sessionId)`. |
+| `Waffle\Commons\Security\Middleware\CsrfMiddleware` | PSR-15 middleware enforcing `#[RequiresCsrfToken]`. Validates the signed token against `(id, binding)`. |
 | `Waffle\Commons\Security\Csrf\CsrfTokenManager` | `final readonly` stateless HMAC-SHA256 token manager. Constructor takes a 32+ byte secret. |
 | `Waffle\Commons\Security\Container\SecureContainer` | Decorator over `Waffle\Commons\Contracts\Container\ContainerInterface`. **Beta-1:** `analyze()` is now fail-closed — empty voter list ⇒ `SecurityException(403)` unless `#[PublicAccess]` is present. |
 | `Waffle\Commons\Security\Rule\Level1Rule` … `Level10Rule` | The ten built-in security levels (1 = public … 10 = god-mode). |
@@ -107,15 +107,15 @@ A method-level `#[Voter]` always wins over a class-level `#[PublicAccess]`, so m
 `CsrfMiddleware` enforces `#[RequiresCsrfToken]` using HMAC-signed self-validating tokens. **No cache, no Redis, no PHP sessions.** Wire format (binary, then base64url):
 
 ```
-nonce (16 bytes) || expiresAt (8 bytes BE uint64) || HMAC-SHA256(nonce || expiresAt || len(id) || id || sessionId, secret)
+nonce (16 bytes) || expiresAt (8 bytes BE uint64) || HMAC-SHA256(nonce || expiresAt || len(id) || id || binding, secret)
 ```
 
-`len(id)` is the id's byte length as a 4-byte big-endian `uint32`, so the boundary between the id and the session binding is unambiguous. Tokens issued before `0.1.0-beta8` no longer validate: re-issue them, as after a secret rotation.
+`len(id)` is the id's byte length as a 4-byte big-endian `uint32`, so the boundary between the id and the binding is unambiguous. Tokens issued before `0.1.0-beta8` no longer validate: re-issue them, as after a secret rotation.
 
 Two pieces of context are folded into the HMAC:
 
 - the **logical id** (e.g. `form:login`) — prevents cross-form replay;
-- the **anonymous session id** (the `WAFFLE_SID` cookie value, published as the `_anon_sid` request attribute by `AnonymousSessionMiddleware`) — prevents cross-browser replay.
+- the **binding**, which `CsrfBindingResolver` derives from the request: `auth:<subject>` for an authenticated identity, else `anon:<session id>`, the `WAFFLE_SID` cookie value that `AnonymousSessionMiddleware` publishes as the `_anon_sid` request attribute. It prevents cross-browser replay, and a token issued while anonymous stops validating once the session authenticates. Issue a token with the binding the middleware derives from the same request.
 
 Operational requirements:
 

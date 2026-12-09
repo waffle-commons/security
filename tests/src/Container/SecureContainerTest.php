@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface as PsrContainerInterface;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
+use Waffle\Commons\Contracts\Container\ContainerInterface;
 use Waffle\Commons\Contracts\Security\SecurityInterface;
 use Waffle\Commons\Contracts\Service\ResettableInterface;
 use Waffle\Commons\Security\Container\SecureContainer;
@@ -78,40 +79,14 @@ class SecureContainerTest extends TestCase
     {
         $service = new \stdClass();
 
-        // Use anonymous class to simulate container with set method
-        $inner = new class($service) implements PsrContainerInterface {
-            public bool $setCalled = false;
-
-            public function __construct(
-                private object $expectedService,
-            ) {}
-
-            #[\Override]
-            public function get(string $id): mixed
-            {
-                return null;
-            }
-
-            #[\Override]
-            public function has(string $id): bool
-            {
-                return false;
-            }
-
-            public function set(string $id, object|callable|string $concrete): void
-            {
-                if ($id === 'service_id' && $concrete === $this->expectedService) {
-                    $this->setCalled = true;
-                }
-            }
-        };
+        // Registration goes through an inner Waffle container (D-075).
+        $inner = $this->createMock(ContainerInterface::class);
+        $inner->expects($this->once())->method('set')->with('service_id', $service);
 
         $security = $this->createMock(SecurityInterface::class);
         $container = new SecureContainer($inner, $security, $this->createStub(SecurityContextInterface::class));
 
         $container->set('service_id', $service);
-
-        static::assertTrue($inner->setCalled);
     }
 
     public function testSetThrowsExceptionIfInnerDoesNotSupportSet(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Security\Csrf\Exception;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Waffle\Commons\Contracts\Security\Csrf\Exception\CsrfExceptionInterface;
 use Waffle\Commons\Security\Csrf\Exception\CsrfException;
@@ -24,8 +25,12 @@ final class CsrfExceptionsTest extends TestCase
         static::assertInstanceOf(CsrfExceptionInterface::class, $e);
     }
 
+    /** @deprecated since 0.1.0-beta8: tests the deprecated serialize() (B15); removed with it in 1.0.0-RC1 */
+    #[IgnoreDeprecations]
     public function testCsrfExceptionSerializeReturnsMessageAndCode(): void
     {
+        $this->expectUserDeprecationMessageMatches('/CsrfException::serialize\(\) is deprecated since 0\.1\.0-beta8/');
+
         $e = new CsrfException(message: 'denied', code: 403);
         static::assertSame(['message' => 'denied', 'code' => 403], $e->serialize());
     }
