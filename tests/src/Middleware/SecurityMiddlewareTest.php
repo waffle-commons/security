@@ -12,6 +12,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UriInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
+use ReflectionProperty;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
 use Waffle\Commons\Contracts\Constant\Constant;
 use Waffle\Commons\Contracts\Security\SecurityInterface;
@@ -247,5 +248,13 @@ final class SecurityMiddlewareTest extends TestCase
         $attributes = new \ReflectionMethod(SecurityMiddleware::class, 'process')->getAttributes(\Override::class);
 
         static::assertCount(1, $attributes);
+    }
+
+    public function testTheLoggerIsReadonlySoAContainerMayShareTheMiddleware(): void
+    {
+        // The constructor sets the logger once, a NullLogger when none is given. A container locks
+        // on every boot (D-076), and its dev-mode compliance scan (DIAG-02) refuses a shared
+        // service's mutable property.
+        static::assertTrue(new ReflectionProperty(SecurityMiddleware::class, 'logger')->isReadOnly());
     }
 }

@@ -17,6 +17,9 @@ use Waffle\Commons\Utils\Http\LoggedRequestTarget;
 
 class SecurityMiddleware implements MiddlewareInterface
 {
+    /** SECURITY-channel logger for denial audit trails: a NullLogger when none was given. */
+    private(set) readonly LoggerInterface $logger;
+
     /**
      * @param SecureContainer $secureContainer Runs the #[Voter] consensus for the dispatched action.
      *        SEC-05: subject resolution (hydrating the entity an `{id}` route parameter identifies)
@@ -26,7 +29,7 @@ class SecurityMiddleware implements MiddlewareInterface
      */
     public function __construct(
         private(set) readonly SecureContainer $secureContainer,
-        private(set) ?LoggerInterface $logger = null,
+        ?LoggerInterface $logger = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
     }

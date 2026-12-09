@@ -27,6 +27,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A03-04 (LOW, security).
 
 ### Fixed
+- `SecurityMiddleware::$logger` is `readonly`, and reads as `LoggerInterface` (a `NullLogger` when none
+  is given); `AbstractSecurity::$level` carries `#[WorkerSafe]`. The constructor sets both, once, and a
+  container's dev-mode compliance scan (DIAG-02, live on every boot since D-076) refused either one
+  registered as a shared instance.
 - M-security-07: `SecureContainer` keeps the inner failure as the previous exception when it rewraps one, in `get()` and on voter resolution.
 - M-security-03: `SecurityMiddleware::process()` carries `#[\Override]`, like the other middlewares.
 
