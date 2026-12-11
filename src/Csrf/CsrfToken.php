@@ -48,13 +48,12 @@ final readonly class CsrfToken implements CsrfTokenInterface
         return $this->expiresAt;
     }
 
+    /**
+     * The time is the caller's clock's now(): the token never reads the system clock (D-142).
+     */
     #[\Override]
-    public function isExpired(?DateTimeImmutable $now = null): bool
+    public function isExpired(DateTimeImmutable $now): bool
     {
-        if ($this->expiresAt === null) {
-            return false;
-        }
-        $reference = $now ?? new DateTimeImmutable();
-        return $this->expiresAt <= $reference;
+        return $this->expiresAt !== null && $this->expiresAt <= $now;
     }
 }

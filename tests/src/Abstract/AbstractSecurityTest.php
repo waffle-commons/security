@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace WaffleTests\Commons\Security\Abstract;
 
+use IgorPhp\IgorBundle\Attribute\WorkerSafe;
+use ReflectionProperty;
 use stdClass;
+use Waffle\Commons\Security\Abstract\AbstractSecurity;
 use Waffle\Commons\Security\Exception\SecurityException;
 use WaffleTests\Commons\Security\Abstract\Helper\ConcreteTestSecurity;
 use WaffleTests\Commons\Security\AbstractTestCase as TestCase;
@@ -59,5 +62,15 @@ final class AbstractSecurityTest extends TestCase
         // --- Execution ---
         // This call should trigger the security exception.
         $security->analyze($insecureObject);
+    }
+
+    public function testTheLevelIsWorkerSafeSoAContainerMayShareTheSecurity(): void
+    {
+        // A hooked property cannot be readonly. A container locks on every boot (D-076), and its
+        // dev-mode compliance scan (DIAG-02) refuses a shared service's mutable property unless it
+        // carries #[WorkerSafe]: the constructor sets the level, once.
+        $property = new ReflectionProperty(AbstractSecurity::class, 'level');
+
+        static::assertCount(1, $property->getAttributes(WorkerSafe::class));
     }
 }

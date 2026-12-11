@@ -29,7 +29,7 @@ final class CsrfTokenTest extends TestCase
         $token = new CsrfToken('eternal', 'v', new DateTimeImmutable(), null);
 
         static::assertNull($token->getExpiresAt());
-        static::assertFalse($token->isExpired());
+        static::assertFalse($token->isExpired(new DateTimeImmutable('+100 years')));
     }
 
     public function testIsExpiredAgainstReferenceClock(): void
@@ -46,9 +46,9 @@ final class CsrfTokenTest extends TestCase
         static::assertTrue($token->isExpired(new DateTimeImmutable('2026-01-01T02:00:00+00:00')));
     }
 
-    public function testIsExpiredDefaultsToCurrentTime(): void
+    public function testATokenPastItsExpiryIsExpiredAtTheCallersNow(): void
     {
         $token = new CsrfToken('stale', 'v', new DateTimeImmutable('-2 hours'), new DateTimeImmutable('-1 hour'));
-        static::assertTrue($token->isExpired());
+        static::assertTrue($token->isExpired(new DateTimeImmutable()));
     }
 }

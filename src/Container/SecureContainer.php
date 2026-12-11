@@ -14,7 +14,9 @@ use ReflectionException;
 use ReflectionMethod;
 use Throwable;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
+use Waffle\Commons\Contracts\Container\CompilableContainerInterface;
 use Waffle\Commons\Contracts\Container\ContainerInterface;
+use Waffle\Commons\Contracts\Container\LockableContainerInterface;
 use Waffle\Commons\Contracts\Security\Attribute\PublicAccess;
 use Waffle\Commons\Contracts\Security\Attribute\Voter;
 use Waffle\Commons\Contracts\Security\Exception\SecurityExceptionInterface;
@@ -28,6 +30,7 @@ use Waffle\Commons\Contracts\Telemetry\NullTracer;
 use Waffle\Commons\Contracts\Telemetry\TracerInterface;
 use Waffle\Commons\Security\Exception\ContainerException;
 use Waffle\Commons\Security\Exception\NotFoundException;
+use Waffle\Commons\Security\Exception\RefusedServiceException;
 use Waffle\Commons\Security\Exception\SecurityException;
 
 /**
@@ -49,10 +52,12 @@ use Waffle\Commons\Security\Exception\SecurityException;
  * `#[PublicAccess]`. The previous "no rules ⇒ allow" semantics were fail-open
  * and have been removed.
  */
-final readonly class SecureContainer implements ContainerInterface
+final readonly class SecureContainer implements LockableContainerInterface, CompilableContainerInterface
 {
     /**
-     * @param PsrContainerInterface $inner The raw PSR-11 container implementation.
+     * @param PsrContainerInterface $inner The raw PSR-11 container implementation. Registration (set()), locking
+     *        (lock()) and compilation (classDefinitions()) forward to it, so they need a Waffle container that offers
+     *        them: on any other inner container they throw a ContainerException.
      * @param SecurityInterface $security The security layer.
      * @param SecurityContextInterface $securityContext Request-scoped authenticated identity, threaded into voters.
      * @param SubjectResolverInterface|null $subjectResolver SEC-05: optional hook that hydrates the domain
@@ -78,23 +83,31 @@ final readonly class SecureContainer implements ContainerInterface
     public function get(string $id): object
     {
         try {
-            // 1. Delegate resolution to the inner PSR-11 container
-            /** @var object $instance */
+            // 1. Delegate resolution to the inner PSR-11 container, then 2. apply the security analysis.
             $instance = $this->inner->get($id);
-
-            // 2. Apply security analysis
-            $this->security->analyze($instance);
-
-            return $instance;
-        } catch (NotFoundExceptionInterface $e) {
-            throw new NotFoundException($e->getMessage(), (int) $e->getCode());
-        } catch (ContainerExceptionInterface $e) {
-            throw new ContainerException($e->getMessage(), (int) $e->getCode());
+            if (is_object($instance)) {
+                $this->security->analyze($instance);
+            }
         } catch (SecurityExceptionInterface $e) {
-            throw $e;
+            // B8: a refused service is both a container failure, the only kind get() may throw, and a denial.
+            throw new RefusedServiceException($e->getMessage(), (int) $e->getCode(), $e);
+        } catch (NotFoundExceptionInterface $e) {
+            throw new NotFoundException($e->getMessage(), (int) $e->getCode(), $e);
+        } catch (ContainerExceptionInterface $e) {
+            throw new ContainerException($e->getMessage(), (int) $e->getCode(), $e);
         } catch (Throwable $e) {
-            throw new ContainerException($e->getMessage(), (int) $e->getCode());
+            throw new ContainerException($e->getMessage(), (int) $e->getCode(), $e);
         }
+
+        if (!is_object($instance)) {
+            throw new ContainerException(sprintf(
+                'Entry "%s" resolved to %s, not an object.',
+                $id,
+                get_debug_type($instance),
+            ));
+        }
+
+        return $instance;
     }
 
     /**
@@ -108,20 +121,61 @@ final readonly class SecureContainer implements ContainerInterface
 
     /**
      * {@inheritdoc}
+     *
+     * @param object|class-string $concrete
      */
     #[\Override]
     #[WorkerSafe(
         reason: 'container registration API: boot-time wiring plus the idempotent lazy controller registration of ControllerDispatcher (class name to itself, bounded by the controller count, no request data)',
     )]
-    public function set(string $id, object|callable|string $concrete): void
+    public function set(string $id, object|string $concrete): void
     {
-        // We attempt to call set() on the inner container if it supports it.
-        // Since PSR-11 is read-only, this relies on the inner container having a set() method (like Waffle's).
-        if (method_exists($this->inner, 'set')) {
-            $this->inner->set($id, $concrete);
-        } else {
+        // PSR-11 is read-only: registration goes through an inner Waffle container, and no other.
+        if (!$this->inner instanceof ContainerInterface) {
             throw new ContainerException("The inner container does not support mutable 'set' operations.");
         }
+
+        $this->inner->set($id, $concrete);
+    }
+
+    /**
+     * Closes the inner container's registrations (D-076): the decorator registers nothing of its own.
+     *
+     * @throws ContainerException The inner container cannot lock.
+     */
+    #[\Override]
+    public function lock(): void
+    {
+        if (!$this->inner instanceof LockableContainerInterface) {
+            throw new ContainerException(sprintf(
+                'The inner container (%s) cannot lock its registrations: it does not implement %s.',
+                $this->inner::class,
+                LockableContainerInterface::class,
+            ));
+        }
+
+        $this->inner->lock();
+    }
+
+    /**
+     * The inner container's class definitions (D-077): the decorator registers nothing of its own.
+     *
+     * @return array<string, string>
+     *
+     * @throws ContainerException The inner container cannot list them.
+     */
+    #[\Override]
+    public function classDefinitions(): array
+    {
+        if (!$this->inner instanceof CompilableContainerInterface) {
+            throw new ContainerException(sprintf(
+                'The inner container (%s) cannot be compiled: it does not implement %s.',
+                $this->inner::class,
+                CompilableContainerInterface::class,
+            ));
+        }
+
+        return $this->inner->classDefinitions();
     }
 
     /**
@@ -135,7 +189,7 @@ final readonly class SecureContainer implements ContainerInterface
      * @param string $method The method name to audit.
      * @param ServerRequestInterface|null $request Current request, threaded to voters as the decision subject
      *        whenever no richer $resolvedSubject is supplied.
-     * @param mixed $resolvedSubject SEC-05: the real domain entity/model under decision (e.g. the `Order`
+     * @param object|null $resolvedSubject SEC-05: the real domain entity/model under decision (e.g. the `Order`
      *        a route's `{id}` identifies), when a caller has already resolved one — takes precedence over
      *        both the ctor-injected {@see SubjectResolverInterface} and $request, so voters can express
      *        true object-level (IDOR) rules instead of only request-shaped ones. When no explicit subject
@@ -152,7 +206,7 @@ final readonly class SecureContainer implements ContainerInterface
         string $controller,
         string $method,
         ?ServerRequestInterface $request = null,
-        mixed $resolvedSubject = null,
+        ?object $resolvedSubject = null,
     ): void {
         $span = $this->tracer->startSpan('waffle.security.authorize', SpanKind::Internal);
         $span->setAttribute('code.namespace', $controller);
@@ -179,7 +233,7 @@ final readonly class SecureContainer implements ContainerInterface
         string $controller,
         string $method,
         ?ServerRequestInterface $request,
-        mixed $resolvedSubject,
+        ?object $resolvedSubject,
     ): void {
         try {
             $classReflection = new ReflectionClass($controller);
@@ -240,11 +294,11 @@ final readonly class SecureContainer implements ContainerInterface
      * bubbles out of analyze() and through the middleware's standard
      * denial-logging path, exactly like a voter denial.
      *
-     * @return mixed The resolved domain subject, or null when no resolver is
+     * @return object|null The resolved domain subject, or null when no resolver is
      *         wired, no request is available, or the route carries no resource.
      * @throws SecurityException When the resolver fails (fail-closed).
      */
-    private function resolveSubject(?ServerRequestInterface $request): mixed
+    private function resolveSubject(?ServerRequestInterface $request): ?object
     {
         if ($this->subjectResolver === null || $request === null) {
             return null;
@@ -299,9 +353,9 @@ final readonly class SecureContainer implements ContainerInterface
      * domain entity when one is available — explicit or via the ctor-injected
      * subject resolver — otherwise the current request).
      *
-     * @param mixed $subject The resource under decision (or the PSR-7 request).
+     * @param object|null $subject The resource under decision (or the PSR-7 request).
      */
-    private function vote(string $voterName, mixed $subject = null): void
+    private function vote(string $voterName, ?object $subject = null): void
     {
         // In Waffle, the 'name' in #[Voter] is expected to be the class name
         // of a concrete Voter implementation.
@@ -315,7 +369,6 @@ final readonly class SecureContainer implements ContainerInterface
         try {
             // The inner Waffle container autowires any instantiable class-string
             // on get(), so ownership / IDOR voters receive their dependencies.
-            /** @var object $voterInstance */
             $voterInstance = $this->inner->get($voterName);
         } catch (ContainerExceptionInterface $e) {
             throw new SecurityException(
@@ -325,6 +378,7 @@ final readonly class SecureContainer implements ContainerInterface
                     $e->getMessage(),
                 ),
                 code: 500,
+                previous: $e,
             );
         }
 
@@ -347,16 +401,28 @@ final readonly class SecureContainer implements ContainerInterface
     /**
      * Clean all stateful services
      * This method is called by the Kernel at the end of each worker loop
+     *
+     * Each step is reset in isolation: a throwing `reset()` (the inner container's or an instance's) never skips the
+     * steps after it (they would keep their request state on a resident worker). The first failure is rethrown once
+     * every step has run.
+     *
+     * @throws Throwable The first exception a reset step threw.
      */
     public function reset(): void
     {
+        $failure = null;
+
         // Decorator discipline: forward the reset to the wrapped container
         // FIRST so its registered resettable services (auth SecurityContext,
         // connection pools, …) are wiped every worker loop. Without this
         // forwarding the kernel's reset chain would stop at the decorator and
         // request-scoped state would leak across requests (RFC-021 §4.1).
         if ($this->inner instanceof ResettableInterface) {
-            $this->inner->reset();
+            try {
+                $this->inner->reset();
+            } catch (Throwable $exception) {
+                $failure = $exception;
+            }
         }
 
         foreach ($this->instances as $_ => $service) {
@@ -364,7 +430,15 @@ final readonly class SecureContainer implements ContainerInterface
                 continue;
             }
 
-            $service->reset();
+            try {
+                $service->reset();
+            } catch (Throwable $exception) {
+                $failure ??= $exception;
+            }
+        }
+
+        if ($failure !== null) {
+            throw $failure;
         }
     }
 }

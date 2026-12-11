@@ -12,6 +12,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UriInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
+use ReflectionProperty;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
 use Waffle\Commons\Contracts\Constant\Constant;
 use Waffle\Commons\Contracts\Security\SecurityInterface;
@@ -64,8 +65,12 @@ final class SecurityMiddlewareTest extends TestCase
                 Constant::ATTR_METHOD => $method,
                 default => null,
             });
-        $uri = $this->createStub(UriInterface::class);
-        $uri->method('__toString')->willReturn('/some-path');
+        // `(string) $uri` prints user-info and a query value: the log must record neither (S-A01-01).
+        $uri = $this->createConfiguredStub(UriInterface::class, [
+            'getPath' => '/some-path',
+            'getQuery' => 'id=7',
+            '__toString' => 'https://alice:s3cret@app.example/some-path?id=7',
+        ]);
         $request->method('getUri')->willReturn($uri);
         $request->method('getServerParams')->willReturn(['REMOTE_ADDR' => '127.0.0.1']);
         return $request;
@@ -163,6 +168,7 @@ final class SecurityMiddlewareTest extends TestCase
                 static::callback(
                     static fn(array $ctx): bool => (
                         ($ctx['ip'] ?? null) === '127.0.0.1'
+                        && ($ctx['uri'] ?? null) === '/some-path?id=…'
                         && ($ctx['target'] ?? null) === DenyingController::class . '::action'
                     ),
                 ),
@@ -235,5 +241,20 @@ final class SecurityMiddlewareTest extends TestCase
             static::assertStringContainsString('fail-closed', $denied->getMessage());
             static::assertFalse($spy->called);
         }
+    }
+
+    public function testProcessDeclaresThatItImplementsTheMiddlewareContract(): void
+    {
+        $attributes = new \ReflectionMethod(SecurityMiddleware::class, 'process')->getAttributes(\Override::class);
+
+        static::assertCount(1, $attributes);
+    }
+
+    public function testTheLoggerIsReadonlySoAContainerMayShareTheMiddleware(): void
+    {
+        // The constructor sets the logger once, a NullLogger when none is given. A container locks
+        // on every boot (D-076), and its dev-mode compliance scan (DIAG-02) refuses a shared
+        // service's mutable property.
+        static::assertTrue(new ReflectionProperty(SecurityMiddleware::class, 'logger')->isReadOnly());
     }
 }

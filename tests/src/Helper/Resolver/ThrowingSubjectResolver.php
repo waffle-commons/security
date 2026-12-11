@@ -27,7 +27,7 @@ final class ThrowingSubjectResolver implements SubjectResolverInterface, Resetta
     public int $invocations = 0;
 
     #[\Override]
-    public function resolve(ServerRequestInterface $request): mixed
+    public function resolve(ServerRequestInterface $request): ?object
     {
         $this->invocations++;
 
