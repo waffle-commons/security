@@ -216,6 +216,23 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertFalse($manager->validate('form:login', $this->sid, 'short'));
     }
 
+    /** S-A04-02: a token is accepted as issue() spelled it, never as another string that decodes to the same bytes. */
+    public function testValidateRejectsAnotherSpellingOfTheSameToken(): void
+    {
+        $manager = new CsrfTokenManager($this->secret);
+        $value = $manager->issue('form:login', $this->sid)->getValue();
+        static::assertTrue($manager->validate('form:login', $this->sid, $value));
+
+        // 56 bytes leave two unused bits in the last character: the next one in the alphabet sets the lowest.
+        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+        $next = (int) strpos($alphabet, substr($value, -1)) + 1;
+        $unusedBitSet = substr($value, 0, -1) . substr($alphabet, $next, 1);
+
+        static::assertFalse($manager->validate('form:login', $this->sid, $unusedBitSet));
+        static::assertFalse($manager->validate('form:login', $this->sid, $value . '='));
+        static::assertFalse($manager->validate('form:login', $this->sid, $value . "\n"));
+    }
+
     /** @deprecated since 0.1.0-beta8: tests the deprecated refresh() (B15); removed with it in 1.0.0-RC1 */
     #[IgnoreDeprecations]
     public function testRefreshIssuesNewToken(): void

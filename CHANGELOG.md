@@ -25,6 +25,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A09-03 (LOW, security). `RateLimitMiddleware` takes an optional SECURITY-channel `logger` and `metrics` registry (`waffle_ratelimit_denials_total{mode}`).
 - S-W1-02 (MEDIUM, security).
 - S-A03-04 (LOW, security).
+- Second audit, S-A04-02 (LOW, utils): the fix is in `waffle-commons/utils`; the CSRF suite covers it.
 
 ### Fixed
 - `SecurityMiddleware::$logger` is `readonly`, and reads as `LoggerInterface` (a `NullLogger` when none
