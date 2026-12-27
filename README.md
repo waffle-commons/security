@@ -89,9 +89,10 @@ The level is one setting for the whole application, `waffle.security.level`: the
 A controller action without any `#[Voter]` is now **denied with HTTP `403`** unless it explicitly carries `#[PublicAccess]`. Forgetting to attach a voter no longer silently grants access — missing policy is treated as denial.
 
 ```php
+use Waffle\Commons\Contracts\Routing\Attribute\Route;
 use Waffle\Commons\Contracts\Security\Attribute\PublicAccess;
-use Waffle\Commons\Routing\Attribute\Route;
 
+#[Route(path: '/', name: 'app')]
 final class HealthController
 {
     #[Route(path: '/health', name: 'health')]

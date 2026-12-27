@@ -93,6 +93,42 @@ final class RateLimitMiddlewareTest extends TestCase
         static::assertFalse($response->hasHeader('RateLimit-Limit'));
     }
 
+    /** @return iterable<string, array{RateLimitDecision, int, string}> */
+    public static function refusals(): iterable
+    {
+        yield 'an empty bucket' => [new RateLimitDecision(false, 100, 0, 60, 3), 429, 'Too Many Requests'];
+        yield 'a closed storage outage' => [
+            new RateLimitDecision(false, 100, 0, 0, 1, false),
+            503,
+            'Service Unavailable',
+        ];
+    }
+
+    /** The members the error renderer gives any other error: a client parses one shape, whoever refuses it. */
+    #[DataProvider('refusals')]
+    public function testARefusalIsACompleteProblemDocument(
+        RateLimitDecision $decision,
+        int $status,
+        string $title,
+    ): void {
+        $limiter = $this->createStub(RateLimiterInterface::class);
+        $limiter->method('consume')->willReturn($decision);
+        $request = new Psr17Factory()->createServerRequest('GET', 'https://api.example/orders/42?page=2');
+
+        $body = $this->middleware($limiter, null, '203.0.113.7')->process($request, $this->app())->getBody();
+
+        static::assertSame(
+            [
+                'type' => 'about:blank',
+                'title' => $title,
+                'status' => $status,
+                'detail' => $title,
+                'instance' => '/orders/42',
+            ],
+            json_decode((string) $body, true, flags: JSON_THROW_ON_ERROR),
+        );
+    }
+
     public function testAnOpenStorageOutageServesWithoutQuotaHeaders(): void
     {
         $limiter = $this->createStub(RateLimiterInterface::class);

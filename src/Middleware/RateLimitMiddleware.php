@@ -26,7 +26,8 @@ use Waffle\Commons\Utils\Http\LoggedRequestTarget;
  * resolved behind trusted proxies otherwise. An IPv6 client is keyed by its network prefix (`/64` by default,
  * `$ipv6PrefixLength`), since a single holder controls every address in it; an IPv4 client, and an IPv4-mapped
  * IPv6 address, by its full IPv4 address. An empty bucket answers `429` with `Retry-After`; a storage
- * outage under `on_storage_failure: closed` answers `503`. Enforced decisions carry `RateLimit-Limit`,
+ * outage under `on_storage_failure: closed` answers `503`. Both bodies are complete problem documents
+ * (RFC 9457), as the error renderer writes them. Enforced decisions carry `RateLimit-Limit`,
  * `RateLimit-Remaining` and `RateLimit-Reset` on every response.
  *
  * Every refusal is logged on the SECURITY channel (the key class, `sub`, `ip` or `anonymous`, the client IP and
@@ -89,15 +90,27 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
             ->createResponse($status)
             ->withHeader('Content-Type', 'application/problem+json')
             ->withHeader('Retry-After', (string) $decision->retryAfterSeconds);
-        $response
-            ->getBody()
-            ->write(
-                $decision->enforced
-                    ? '{"title":"Too Many Requests","status":429}'
-                    : '{"title":"Service Unavailable","status":503}',
-            );
+        $response->getBody()->write(self::problem($status, $request->getUri()->getPath()));
+        $response->getBody()->rewind();
 
         return self::withQuota($response, $decision);
+    }
+
+    /** The body of a refusal, member for member what the error renderer gives: the detail adds nothing to the title. */
+    private static function problem(int $status, string $path): string
+    {
+        $title = $status === 429 ? 'Too Many Requests' : 'Service Unavailable';
+
+        return json_encode(
+            [
+                'type' => 'about:blank',
+                'title' => $title,
+                'status' => $status,
+                'detail' => $title,
+                'instance' => $path,
+            ],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+        );
     }
 
     private function recordDenial(

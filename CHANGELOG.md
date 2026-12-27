@@ -38,6 +38,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - M-security-03: `SecurityMiddleware::process()` carries `#[\Override]`, like the other middlewares.
 
 ### Changed
+- The body of a `RateLimitMiddleware` refusal (429, or 503 on a storage outage in `closed` mode) is a complete problem document, with the `type`, `title`, `status`, `detail` and `instance` the error handler writes; it held only `title` and `status`.
 - **The 0.1.0-beta8 security contracts (FRZ-01).**
   - `SecureContainer` implements `LockableContainerInterface` and `CompilableContainerInterface` by forwarding `lock()` and `classDefinitions()` to its inner container, and throws a `ContainerException` when that container cannot (D-076, D-077).
   - `set()` takes `object|string` and registers only through an inner Waffle container (D-075).
