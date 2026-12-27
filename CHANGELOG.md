@@ -28,6 +28,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A03-04 (LOW, security).
 - Second audit, S-A04-02 (LOW, utils): the fix is in `waffle-commons/utils`; the CSRF suite covers it.
 - Second audit, S-A09-02 (LOW, auth).
+- Second audit, S-A03-01 (MEDIUM, skeleton).
 
 ### Fixed
 - `SecurityMiddleware::$logger` is `readonly`, and reads as `LoggerInterface` (a `NullLogger` when none
@@ -51,6 +52,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `CsrfToken::isExpired()` requires the caller's time: the token no longer reads the system clock.
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
+- `composer igor` runs `scripts/igor-pinned.sh`: igor-php 0.11.0, the release pinned there, kept in `vendor/` after its first download.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - `CsrfTokenManager`: secrets must carry 32 bytes of key material; hex and base64 are decoded first (the rule of utils' `Security\KeyMaterial`: at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme`). A weaker secret throws `InvalidArgumentException`, whose message states the rule.
 - M-security-05: `CsrfTokenManager` and `AnonymousSessionMiddleware` use utils' `Codec\Base64Url` instead of their own base64url copies.
