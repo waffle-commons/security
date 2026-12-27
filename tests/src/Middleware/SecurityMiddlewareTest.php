@@ -15,6 +15,7 @@ use Psr\Log\LoggerInterface;
 use ReflectionProperty;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
 use Waffle\Commons\Contracts\Constant\Constant;
+use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use Waffle\Commons\Contracts\Security\SecurityInterface;
 use Waffle\Commons\Contracts\Security\SubjectResolverInterface;
 use Waffle\Commons\Security\Container\SecureContainer;
@@ -168,6 +169,7 @@ final class SecurityMiddlewareTest extends TestCase
                 static::callback(
                     static fn(array $ctx): bool => (
                         ($ctx['ip'] ?? null) === '127.0.0.1'
+                        && ($ctx['peer'] ?? null) === '127.0.0.1'
                         && ($ctx['uri'] ?? null) === '/some-path?id=…'
                         && ($ctx['target'] ?? null) === DenyingController::class . '::action'
                     ),
@@ -184,6 +186,33 @@ final class SecurityMiddlewareTest extends TestCase
         $this->expectExceptionMessage('Security Policy Violation');
 
         $middleware->process($request, $handler);
+    }
+
+    /** Behind a trusted proxy, the record names the client and the proxy it came through. */
+    public function testADenialNamesTheClientAndThePeer(): void
+    {
+        $clientIp = $this->createStub(ClientIpResolverInterface::class);
+        $clientIp->method('resolve')->willReturn('198.51.100.7');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger
+            ->expects($this->once())
+            ->method('warning')
+            ->with(
+                static::anything(),
+                static::callback(
+                    static fn(array $ctx): bool => (
+                        ($ctx['ip'] ?? null) === '198.51.100.7'
+                        && ($ctx['peer'] ?? null) === '127.0.0.1'
+                    ),
+                ),
+            );
+
+        $this->expectException(SecurityException::class);
+
+        new SecurityMiddleware($this->makeContainer(), $logger, $clientIp)->process(
+            $this->makeRequest(DenyingController::class, 'action'),
+            $this->createStub(RequestHandlerInterface::class),
+        );
     }
 
     public function testAnalyzeIsCalledWithoutAPreResolvedSubject(): void

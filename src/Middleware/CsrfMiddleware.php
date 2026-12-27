@@ -12,6 +12,7 @@ use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
 use Waffle\Commons\Contracts\Constant\Constant;
+use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use Waffle\Commons\Contracts\Security\Csrf\Attribute\RequiresCsrfToken;
 use Waffle\Commons\Contracts\Security\Csrf\Constant as CsrfConstant;
 use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
@@ -47,9 +48,14 @@ final class CsrfMiddleware implements MiddlewareInterface
     /** HTTP methods that bypass CSRF validation. */
     private const array SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS', 'TRACE'];
 
+    /**
+     * @param ClientIpResolverInterface|null $clientIp Names the client in the log behind trusted proxies, as the
+     *        rate limiter does; without it, `ip` is the TCP peer.
+     */
     public function __construct(
         private readonly CsrfTokenManagerInterface $tokenManager,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?ClientIpResolverInterface $clientIp = null,
     ) {}
 
     #[\Override]
@@ -109,7 +115,9 @@ final class CsrfMiddleware implements MiddlewareInterface
     private function logDenial(ServerRequestInterface $request, CsrfException $e, string $reason): void
     {
         $this->logger?->warning('[csrf] Token rejected: ' . $e->getMessage(), [
-            'ip' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
+            // The client, behind the trusted proxies when a resolver is given, and the TCP peer it came through.
+            'ip' => $this->clientIp?->resolve($request) ?? $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
+            'peer' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
             // The path and the query's names only (S-A01-01): `(string) $uri` prints the user-info, and a value may be a token.
             'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
             'reason' => $reason,

@@ -200,6 +200,7 @@ final class RateLimitMiddlewareTest extends TestCase
                     static fn(array $context): bool => (
                         $context['key_class'] === 'ip'
                         && $context['ip'] === '203.0.113.7'
+                        && $context['peer'] === '10.0.0.2'
                         && $context['mode'] === RateLimitMiddleware::DENIAL_MODE_LIMIT
                         && $context['uri'] === '/api/orders'
                     ),
@@ -302,7 +303,7 @@ final class RateLimitMiddlewareTest extends TestCase
 
     private function request(): ServerRequestInterface
     {
-        return new Psr17Factory()->createServerRequest('GET', '/api/orders');
+        return new Psr17Factory()->createServerRequest('GET', '/api/orders', ['REMOTE_ADDR' => '10.0.0.2']);
     }
 
     private function app(): RequestHandlerInterface

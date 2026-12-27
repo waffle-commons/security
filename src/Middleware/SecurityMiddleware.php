@@ -11,6 +11,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Waffle\Commons\Contracts\Constant\Constant;
+use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use Waffle\Commons\Security\Container\SecureContainer;
 use Waffle\Commons\Security\Exception\SecurityException;
 use Waffle\Commons\Utils\Http\LoggedRequestTarget;
@@ -26,10 +27,13 @@ class SecurityMiddleware implements MiddlewareInterface
      *        lives INSIDE the SecureContainer — ctor-injected there, resolved lazily and only for
      *        voted actions — so this middleware stays a thin trigger + denial-audit layer.
      * @param LoggerInterface|null $logger SECURITY-channel logger for denial audit trails.
+     * @param ClientIpResolverInterface|null $clientIp Names the client in the log behind trusted proxies, as the
+     *        rate limiter does; without it, `ip` is the TCP peer.
      */
     public function __construct(
         private(set) readonly SecureContainer $secureContainer,
         ?LoggerInterface $logger = null,
+        private readonly ?ClientIpResolverInterface $clientIp = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
     }
@@ -100,7 +104,9 @@ class SecurityMiddleware implements MiddlewareInterface
         string $method,
     ): void {
         $this->logger->warning('[sec] Access denied: ' . $e->getMessage(), [
-            'ip' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
+            // The client, behind the trusted proxies when a resolver is given, and the TCP peer it came through.
+            'ip' => $this->clientIp?->resolve($request) ?? $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
+            'peer' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
             // The path and the query's names only (S-A01-01): `(string) $uri` prints the user-info, and a value may be a token.
             'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
             'target' => sprintf('%s::%s', $controller, $method),

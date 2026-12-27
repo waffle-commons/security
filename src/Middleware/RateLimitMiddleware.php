@@ -29,8 +29,8 @@ use Waffle\Commons\Utils\Http\LoggedRequestTarget;
  * outage under `on_storage_failure: closed` answers `503`. Enforced decisions carry `RateLimit-Limit`,
  * `RateLimit-Remaining` and `RateLimit-Reset` on every response.
  *
- * Every refusal is logged on the SECURITY channel (the key class, `sub`, `ip` or `anonymous`, the client IP,
- * the path; never the subject itself) and counted as `waffle_ratelimit_denials_total{mode}`, labelled by
+ * Every refusal is logged on the SECURITY channel (the key class, `sub`, `ip` or `anonymous`, the client IP and
+ * the TCP peer, the path; never the subject itself) and counted as `waffle_ratelimit_denials_total{mode}`, labelled by
  * mode only: a key would be unbounded cardinality.
  */
 final readonly class RateLimitMiddleware implements MiddlewareInterface
@@ -112,6 +112,7 @@ final readonly class RateLimitMiddleware implements MiddlewareInterface
             'mode' => $mode,
             'key_class' => $keyClass,
             'ip' => $ip ?? 'unknown',
+            'peer' => $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown',
             // The path and the query's names only: a query value may be a token.
             'uri' => LoggedRequestTarget::of($request->getUri()->getPath(), $request->getUri()->getQuery()),
         ]);

@@ -9,6 +9,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ### Added
 - `Exception\RefusedServiceException`: `SecureContainer::get()` refuses a service its security analysis rejects with it. It is both a container exception and a `SecurityExceptionInterface`, with the analysis failure as its previous exception (B8).
+- `SecurityMiddleware` and `CsrfMiddleware` take an optional `ClientIpResolverInterface`, their last parameter: a denial is logged with the client behind the trusted proxies (`ip`) and the TCP peer (`peer`), which `RateLimitMiddleware` logs too.
 
 ### Deprecated
 - `CsrfTokenManager::refresh()` (use `issue()`), `revoke()` (rotate the signing secret) and `hasValid()` (call `issue()`), with the native `#[\Deprecated]` attribute (D-144 to D-146).
@@ -26,6 +27,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-W1-02 (MEDIUM, security).
 - S-A03-04 (LOW, security).
 - Second audit, S-A04-02 (LOW, utils): the fix is in `waffle-commons/utils`; the CSRF suite covers it.
+- Second audit, S-A09-02 (LOW, auth).
 
 ### Fixed
 - `SecurityMiddleware::$logger` is `readonly`, and reads as `LoggerInterface` (a `NullLogger` when none
