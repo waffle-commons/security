@@ -51,9 +51,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
   - `CsrfTokenManager` binds a token to `(id, binding)`, the parameter `$sessionId` is now `$binding`, and an empty one is refused as `CSRF binding must not be empty.`.
   - A negative TTL is refused with an `InvalidArgumentException`, in `issue()` and as the constructor's default. It used to issue a token that never expired.
   - `CsrfToken::isExpired()` requires the caller's time: the token no longer reads the system clock.
+- **Breaking:** requires PHP `^8.5.14` (was `^8.5`), the security release of December 2026.
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `composer igor` runs `scripts/igor-pinned.sh`: igor-php 0.11.0, the release pinned there, kept in `vendor/` after its first download.
+- `composer mago` runs `scripts/mago-pinned.sh`: Mago 1.61.0, the release pinned there, checked against its SHA-256 before it runs, kept in `vendor/` after its first download.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - `CsrfTokenManager`: secrets must carry 32 bytes of key material; hex and base64 are decoded first (the rule of utils' `Security\KeyMaterial`: at least 10 distinct bytes, no repeated 8-byte sequence, no `changeme`). A weaker secret throws `InvalidArgumentException`, whose message states the rule.
 - M-security-05: `CsrfTokenManager` and `AnonymousSessionMiddleware` use utils' `Codec\Base64Url` instead of their own base64url copies.
