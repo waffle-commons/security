@@ -44,6 +44,7 @@ final class SecureContainerFrozenContractTest extends TestCase
         $this->secure($this->createStub(PsrContainerInterface::class))->lock();
     }
 
+    /** @deprecated since 0.1.0-beta8: tests a deprecated method; removed with it in 1.0.0-RC1 */
     public function testClassDefinitionsAreTheInnerContainers(): void
     {
         $inner = $this->createStub(CompilableContainerInterface::class);
@@ -52,6 +53,7 @@ final class SecureContainerFrozenContractTest extends TestCase
         static::assertSame(['logger' => 'App\\Logger'], $this->secure($inner)->classDefinitions());
     }
 
+    /** @deprecated since 0.1.0-beta8: tests a deprecated method; removed with it in 1.0.0-RC1 */
     public function testClassDefinitionsRefuseAnInnerContainerThatCannotListThem(): void
     {
         $this->expectException(ContainerException::class);

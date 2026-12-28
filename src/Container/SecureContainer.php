@@ -160,6 +160,9 @@ final readonly class SecureContainer implements LockableContainerInterface, Comp
     /**
      * The inner container's class definitions (D-077): the decorator registers nothing of its own.
      *
+     * @deprecated since 0.1.0-beta8: read by the AOT compiler only, and the compiled container is retired (RFC-019);
+     *             removed in 1.0.0-RC1
+     *
      * @return array<string, string>
      *
      * @throws ContainerException The inner container cannot list them.

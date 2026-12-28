@@ -12,6 +12,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `SecurityMiddleware` and `CsrfMiddleware` take an optional `ClientIpResolverInterface`, their last parameter: a denial is logged with the client behind the trusted proxies (`ip`) and the TCP peer (`peer`), which `RateLimitMiddleware` logs too.
 
 ### Deprecated
+- `SecureContainer::classDefinitions()`, read by the AOT compiler only: the compiled container is retired (2026-12-28). Removed in 1.0.0-RC1.
 - `CsrfTokenManager::refresh()` (use `issue()`), `revoke()` (rotate the signing secret) and `hasValid()` (call `issue()`), with the native `#[\Deprecated]` attribute (D-144 to D-146).
 - `SecurityException::serialize()` and `CsrfException::serialize()`, with the native attribute: read `getMessage()` and `getCode()` (D-148).
 - All removed in 1.0.0-RC1.
