@@ -19,7 +19,7 @@ final readonly class StubSubjectResolver implements SubjectResolverInterface
     ) {}
 
     #[\Override]
-    public function resolve(ServerRequestInterface $request): mixed
+    public function resolve(ServerRequestInterface $request): ?object
     {
         return $this->subject;
     }

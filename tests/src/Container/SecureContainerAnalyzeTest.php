@@ -9,16 +9,19 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface as PsrContainerInterface;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
+use Waffle\Commons\Contracts\Container\Exception\ContainerExceptionInterface;
+use Waffle\Commons\Contracts\Security\Exception\SecurityExceptionInterface;
 use Waffle\Commons\Contracts\Security\SecurityInterface;
 use Waffle\Commons\Security\Container\SecureContainer;
+use Waffle\Commons\Security\Exception\RefusedServiceException;
 use Waffle\Commons\Security\Exception\SecurityException;
 use WaffleTests\Commons\Security\Helper\AutowiringContainer;
 use WaffleTests\Commons\Security\Helper\Controller\AllowingController;
 use WaffleTests\Commons\Security\Helper\Controller\DenyingController;
-use WaffleTests\Commons\Security\Helper\Controller\MisconfiguredVoterController;
 use WaffleTests\Commons\Security\Helper\Controller\MissingVoterClassController;
 use WaffleTests\Commons\Security\Helper\Controller\PublicAccessMethodController;
 use WaffleTests\Commons\Security\Helper\Controller\UnvotedController;
+use WaffleTests\Commons\Security\Helper\Voter\NotAVoter;
 
 #[CoversClass(SecureContainer::class)]
 #[AllowMockObjectsWithoutExpectations]
@@ -92,22 +95,11 @@ final class SecureContainerAnalyzeTest extends TestCase
 
     public function testAnalyzeWithVoterNotImplementingInterfaceThrows(): void
     {
-        $this->expectException(SecurityException::class);
-        $this->expectExceptionMessage('must implement VoterInterface');
-
-        $this->makeContainer()->analyze(MisconfiguredVoterController::class, 'action');
-    }
-
-    public function testVoterResolutionFailureIsWrappedAsSecurityException(): void
-    {
-        // AUTHZ-01: a voter that cannot be resolved through the container must
-        // surface as a 500 SecurityException, never leak the container failure.
-        $inner = $this->createMock(PsrContainerInterface::class);
-        $inner
-            ->method('get')
-            ->willThrowException(new class extends \RuntimeException implements
-                \Psr\Container\ContainerExceptionInterface {});
-
+        // The attribute names a voter, but the container resolves that id to an object that is not one: the
+        // decision is refused, never skipped. (A #[Voter] naming a non-voter class no longer passes the analyzer:
+        // the contract types its name as class-string<VoterInterface>.)
+        $inner = $this->createStub(PsrContainerInterface::class);
+        $inner->method('get')->willReturn(new NotAVoter());
         $container = new SecureContainer(
             inner: $inner,
             security: $this->createStub(SecurityInterface::class),
@@ -115,10 +107,34 @@ final class SecureContainerAnalyzeTest extends TestCase
         );
 
         $this->expectException(SecurityException::class);
-        $this->expectExceptionCode(500);
-        $this->expectExceptionMessage('could not be resolved');
+        $this->expectExceptionMessage('must implement VoterInterface');
 
         $container->analyze(AllowingController::class, 'action');
+    }
+
+    public function testVoterResolutionFailureIsWrappedAsSecurityException(): void
+    {
+        // AUTHZ-01: a voter that cannot be resolved through the container must
+        // surface as a 500 SecurityException, never leak the container failure.
+        $cause = new class extends \RuntimeException implements \Psr\Container\ContainerExceptionInterface {};
+        $inner = $this->createMock(PsrContainerInterface::class);
+        $inner->method('get')->willThrowException($cause);
+
+        $container = new SecureContainer(
+            inner: $inner,
+            security: $this->createStub(SecurityInterface::class),
+            securityContext: $this->createStub(SecurityContextInterface::class),
+        );
+
+        try {
+            $container->analyze(AllowingController::class, 'action');
+            static::fail('An unresolvable voter must deny.');
+        } catch (SecurityException $e) {
+            static::assertSame(500, $e->getCode());
+            static::assertStringContainsString('could not be resolved', $e->getMessage());
+            // M-security-07: the cause stays chained for the server-side log.
+            static::assertSame($cause, $e->getPrevious());
+        }
     }
 
     public function testAnalyzeWithUnreachableTargetThrows(): void
@@ -157,10 +173,11 @@ final class SecureContainerAnalyzeTest extends TestCase
         static::assertSame(1, $resettable->resetCount);
     }
 
-    public function testGetRethrowsSecurityExceptionInterfaceUnwrapped(): void
+    public function testARefusedServiceIsBothAContainerAndASecurityFailure(): void
     {
-        $securityException = new class('denied') extends \RuntimeException implements
-            \Waffle\Commons\Contracts\Security\Exception\SecurityExceptionInterface {
+        // B8: get() may throw only container exceptions, so the refusal carries both markers, and the analysis
+        // failure as its previous exception.
+        $securityException = new class('denied', 403) extends \RuntimeException implements SecurityExceptionInterface {
             #[\Override]
             public function serialize(): array
             {
@@ -182,10 +199,13 @@ final class SecureContainerAnalyzeTest extends TestCase
 
         try {
             $container->get('svc');
-            static::fail('Expected SecurityExceptionInterface to be rethrown.');
-        } catch (\Throwable $caught) {
-            // The SecurityException must NOT be wrapped — get() rethrows it identically.
-            static::assertSame($securityException, $caught);
+            static::fail('Expected the refusal.');
+        } catch (RefusedServiceException $caught) {
+            static::assertInstanceOf(ContainerExceptionInterface::class, $caught);
+            static::assertInstanceOf(SecurityExceptionInterface::class, $caught);
+            static::assertSame('denied', $caught->getMessage());
+            static::assertSame(403, $caught->getCode());
+            static::assertSame($securityException, $caught->getPrevious());
         }
     }
 

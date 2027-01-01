@@ -14,7 +14,7 @@ use Waffle\Commons\Contracts\Security\SubjectResolverInterface;
 final readonly class NullSubjectResolver implements SubjectResolverInterface
 {
     #[\Override]
-    public function resolve(ServerRequestInterface $request): mixed
+    public function resolve(ServerRequestInterface $request): ?object
     {
         return null;
     }

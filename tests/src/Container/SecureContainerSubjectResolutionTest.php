@@ -8,7 +8,9 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
+use ReflectionMethod;
 use RuntimeException;
+use TypeError;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
 use Waffle\Commons\Contracts\Security\SecurityInterface;
 use Waffle\Commons\Contracts\Security\SubjectResolverInterface;
@@ -140,5 +142,25 @@ final class SecureContainerSubjectResolutionTest extends TestCase
 
         static::assertTrue($spy->called);
         static::assertSame($request, $spy->seenSubject);
+    }
+
+    public function testAScalarSubjectIsRefusedAtTheBoundary(): void
+    {
+        // M-security-01: the decision subject is an object or null (D-151, D-152). A scalar, such as a raw
+        // route id, is refused with a TypeError on analyze()'s own argument, before the body runs, so no
+        // resolver or voter ever sees it. The call goes through reflection so that the static analyser
+        // accepts the deliberate scalar; PHP still checks the parameter type.
+        $container = $this->makeContainer(new SubjectSpyVoter());
+
+        $this->expectException(TypeError::class);
+        $this->expectExceptionMessage('Argument #4 ($resolvedSubject) must be of type ?object, string given');
+
+        new ReflectionMethod($container, 'analyze')->invoke(
+            $container,
+            SubjectVotedController::class,
+            'show',
+            $this->makeRequest(),
+            'order-42',
+        );
     }
 }

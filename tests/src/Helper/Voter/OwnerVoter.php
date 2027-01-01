@@ -22,7 +22,7 @@ use WaffleTests\Commons\Security\Helper\Entity\OwnedResource;
 final class OwnerVoter implements VoterInterface
 {
     #[\Override]
-    public function decide(SecurityContextInterface $ctx, mixed $subject = null): bool
+    public function decide(SecurityContextInterface $ctx, ?object $subject = null): bool
     {
         $identity = $ctx->getIdentity();
         if ($identity === null) {

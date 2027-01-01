@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Security\Abstract;
 
+use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use Waffle\Commons\Contracts\Config\ConfigInterface;
 use Waffle\Commons\Contracts\Constant\Constant;
 use Waffle\Commons\Contracts\Security\SecurityInterface;
@@ -14,6 +15,7 @@ abstract class AbstractSecurity implements SecurityInterface
 {
     use SecurityTrait;
 
+    #[WorkerSafe(reason: 'the security level, set once by the constructor; a hooked property cannot be readonly')]
     protected(set) int $level {
         set => $this->level = $value;
     }

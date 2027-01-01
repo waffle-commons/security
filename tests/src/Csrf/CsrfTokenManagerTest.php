@@ -6,6 +6,8 @@ namespace WaffleTests\Commons\Security\Csrf;
 
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\TestCase;
 use Waffle\Commons\Security\Csrf\CsrfToken;
 use Waffle\Commons\Security\Csrf\CsrfTokenManager;
@@ -37,6 +39,40 @@ final class CsrfTokenManagerTest extends TestCase
         new CsrfTokenManager(secret: random_bytes(10));
     }
 
+    /**
+     * S-A04-07: 32 characters are not 32 bytes of key material.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function weakSecrets(): iterable
+    {
+        yield '32 times the same byte' => [str_repeat('a', 32)];
+        yield '32 hex characters (16 bytes)' => [bin2hex(random_bytes(16))];
+        yield 'base64 of 24 bytes' => [base64_encode(random_bytes(24))];
+        yield 'the repeated placeholder' => ['ChangeMeInProduction-ChangeMeInProduction'];
+        yield 'a placeholder inside hex' => [bin2hex('changeme-production-secret-key-2026!!')];
+    }
+
+    #[DataProvider('weakSecrets')]
+    public function testConstructorRejectsASecretWithoutEnoughKeyMaterial(#[\SensitiveParameter] string $secret): void
+    {
+        try {
+            new CsrfTokenManager(secret: $secret);
+            static::fail('A weak CSRF secret must abort construction.');
+        } catch (InvalidArgumentException $e) {
+            static::assertStringContainsString('at least 32 bytes of key material', $e->getMessage());
+            static::assertStringNotContainsString($secret, $e->getMessage());
+        }
+    }
+
+    public function testConstructorAcceptsAStrongSecretInEveryEncoding(): void
+    {
+        foreach ([random_bytes(32), bin2hex(random_bytes(32)), base64_encode(random_bytes(32))] as $secret) {
+            $manager = new CsrfTokenManager(secret: $secret);
+            static::assertTrue($manager->validate('form', $this->sid, $manager->issue('form', $this->sid)->getValue()));
+        }
+    }
+
     public function testIssueProducesUrlSafeBase64TokenAndMetadata(): void
     {
         $token = new CsrfTokenManager($this->secret)->issue('form:login', $this->sid);
@@ -62,10 +98,27 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertNull($token->getExpiresAt());
     }
 
-    public function testIssueRejectsEmptySessionId(): void
+    public function testIssueRefusesANegativeTtl(): void
+    {
+        // B9: a negative TTL once issued a token that never expired.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('-1 given');
+
+        new CsrfTokenManager($this->secret)->issue('form:login', $this->sid, ttlSeconds: -1);
+    }
+
+    public function testConstructorRefusesANegativeDefaultTtl(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('session id must not be empty');
+        $this->expectExceptionMessage('-60 given');
+
+        new CsrfTokenManager($this->secret, defaultTtl: -60);
+    }
+
+    public function testIssueRejectsAnEmptyBinding(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('binding must not be empty');
 
         new CsrfTokenManager($this->secret)->issue('form:login', '');
     }
@@ -163,8 +216,29 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertFalse($manager->validate('form:login', $this->sid, 'short'));
     }
 
+    /** S-A04-02: a token is accepted as issue() spelled it, never as another string that decodes to the same bytes. */
+    public function testValidateRejectsAnotherSpellingOfTheSameToken(): void
+    {
+        $manager = new CsrfTokenManager($this->secret);
+        $value = $manager->issue('form:login', $this->sid)->getValue();
+        static::assertTrue($manager->validate('form:login', $this->sid, $value));
+
+        // 56 bytes leave two unused bits in the last character: the next one in the alphabet sets the lowest.
+        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+        $next = (int) strpos($alphabet, substr($value, -1)) + 1;
+        $unusedBitSet = substr($value, 0, -1) . substr($alphabet, $next, 1);
+
+        static::assertFalse($manager->validate('form:login', $this->sid, $unusedBitSet));
+        static::assertFalse($manager->validate('form:login', $this->sid, $value . '='));
+        static::assertFalse($manager->validate('form:login', $this->sid, $value . "\n"));
+    }
+
+    /** @deprecated since 0.1.0-beta8: tests the deprecated refresh() (B15); removed with it in 1.0.0-RC1 */
+    #[IgnoreDeprecations]
     public function testRefreshIssuesNewToken(): void
     {
+        $this->expectUserDeprecationMessageMatches('/CsrfTokenManager::refresh\(\) is deprecated since 0\.1\.0-beta8/');
+
         $manager = new CsrfTokenManager($this->secret);
 
         $first = $manager->issue('form:login', $this->sid);
@@ -176,8 +250,12 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertTrue($manager->validate('form:login', $this->sid, $second->getValue()));
     }
 
+    /** @deprecated since 0.1.0-beta8: tests the deprecated revoke() (B15); removed with it in 1.0.0-RC1 */
+    #[IgnoreDeprecations]
     public function testRevokeIsNoOpInStatelessImplementation(): void
     {
+        $this->expectUserDeprecationMessageMatches('/CsrfTokenManager::revoke\(\) is deprecated since 0\.1\.0-beta8/');
+
         $manager = new CsrfTokenManager($this->secret);
         $token = $manager->issue('form:login', $this->sid);
         $manager->revoke('form:login');
@@ -186,11 +264,26 @@ final class CsrfTokenManagerTest extends TestCase
         static::assertTrue($manager->validate('form:login', $this->sid, $token->getValue()));
     }
 
+    /** @deprecated since 0.1.0-beta8: tests the deprecated hasValid() (B15); removed with it in 1.0.0-RC1 */
+    #[IgnoreDeprecations]
     public function testHasValidAlwaysReturnsFalseInStatelessImplementation(): void
     {
+        $this->expectUserDeprecationMessageMatches(
+            '/CsrfTokenManager::hasValid\(\) is deprecated since 0\.1\.0-beta8/',
+        );
+
         $manager = new CsrfTokenManager($this->secret);
         $manager->issue('form:login', $this->sid);
 
         static::assertFalse($manager->hasValid('form:login'));
+    }
+
+    public function testIdAndBindingBoundaryIsUnambiguousInTheMac(): void
+    {
+        $manager = new CsrfTokenManager($this->secret);
+        $token = $manager->issue('x', 'auth:yauth:bob');
+
+        static::assertTrue($manager->validate('x', 'auth:yauth:bob', $token->getValue()));
+        static::assertFalse($manager->validate('xauth:y', 'auth:bob', $token->getValue()));
     }
 }

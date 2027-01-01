@@ -11,9 +11,11 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UriInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 use Waffle\Commons\Contracts\Auth\Constant as AuthConstant;
 use Waffle\Commons\Contracts\Auth\UserIdentityInterface;
 use Waffle\Commons\Contracts\Constant\Constant;
+use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
 use Waffle\Commons\Contracts\Security\Csrf\Constant as CsrfConstant;
 use Waffle\Commons\Contracts\Security\Csrf\CsrfTokenManagerInterface;
 use Waffle\Commons\Security\Csrf\Exception\InvalidCsrfTokenException;
@@ -312,9 +314,40 @@ final class CsrfMiddlewareTest extends TestCase
             $entry = $logger->entries[0] ?? ['', []];
             static::assertStringContainsString('Token rejected', $entry[0]);
             static::assertSame('198.51.100.4', $entry[1]['ip'] ?? null);
-            static::assertSame('/protected', $entry[1]['uri'] ?? null);
+            static::assertSame('198.51.100.4', $entry[1]['peer'] ?? null);
+            static::assertSame('/protected?token=…', $entry[1]['uri'] ?? null);
             static::assertSame('missing', $entry[1]['reason'] ?? null);
         }
+    }
+
+    /** Behind a trusted proxy, the record names the client and the proxy it came through. */
+    public function testADenialNamesTheClientAndThePeer(): void
+    {
+        $clientIp = $this->createStub(ClientIpResolverInterface::class);
+        $clientIp->method('resolve')->willReturn('198.51.100.7');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger
+            ->expects($this->once())
+            ->method('warning')
+            ->with(
+                static::anything(),
+                static::callback(
+                    static fn(array $context): bool => (
+                        ($context['ip'] ?? null) === '198.51.100.7'
+                        && ($context['peer'] ?? null) === '10.0.0.2'
+                    ),
+                ),
+            );
+        $middleware = new CsrfMiddleware($this->createStub(CsrfTokenManagerInterface::class), $logger, $clientIp);
+
+        $this->expectException(MissingCsrfTokenException::class);
+
+        $middleware->process($this->buildRequest(
+            method: 'POST',
+            controller: CsrfController::class,
+            action: 'protected',
+            serverParams: ['REMOTE_ADDR' => '10.0.0.2'],
+        ), $this->neverCalledHandler());
     }
 
     public function testForgedTokenIsLoggedWithForgeryReason(): void
@@ -413,8 +446,12 @@ final class CsrfMiddlewareTest extends TestCase
         $request->method('getCookieParams')->willReturn($cookies);
         $request->method('withAttribute')->willReturnSelf();
         $request->method('getServerParams')->willReturn($serverParams);
-        $uri = $this->createStub(UriInterface::class);
-        $uri->method('__toString')->willReturn('/protected');
+        // `(string) $uri` prints user-info and a query value: the log must record neither (S-A01-01).
+        $uri = $this->createConfiguredStub(UriInterface::class, [
+            'getPath' => '/protected',
+            'getQuery' => 'token=abc',
+            '__toString' => 'https://alice:s3cret@app.example/protected?token=abc',
+        ]);
         $request->method('getUri')->willReturn($uri);
         return $request;
     }

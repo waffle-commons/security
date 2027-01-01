@@ -20,10 +20,10 @@ final class SubjectSpyVoter implements VoterInterface, ResettableInterface
 {
     public bool $called = false;
 
-    public mixed $seenSubject = null;
+    public ?object $seenSubject = null;
 
     #[\Override]
-    public function decide(SecurityContextInterface $ctx, mixed $subject = null): bool
+    public function decide(SecurityContextInterface $ctx, ?object $subject = null): bool
     {
         $this->called = true;
         $this->seenSubject = $subject;

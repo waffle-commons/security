@@ -10,6 +10,7 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Waffle\Commons\Contracts\Auth\SecurityContextInterface;
 use Waffle\Commons\Contracts\Security\Csrf\Constant as CsrfConstant;
+use Waffle\Commons\Utils\Codec\Base64Url;
 
 /**
  * Mints / propagates a per-browser anonymous session identifier (Beta-1 /
@@ -104,8 +105,7 @@ final readonly class AnonymousSessionMiddleware implements MiddlewareInterface
 
     private static function generate(): string
     {
-        $raw = random_bytes(CsrfConstant::SESSION_ID_BYTES);
-        return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
+        return Base64Url::encode(random_bytes(CsrfConstant::SESSION_ID_BYTES));
     }
 
     private function buildSetCookie(string $sessionId, bool $secure): string
